@@ -1,0 +1,6 @@
+out/
+obj/
+dist/
+settings/bin/
+settings/obj/
+__pycache__/
