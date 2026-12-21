@@ -1,0 +1,43 @@
+# UtilMax
+
+Small Windows utilities behind one switch each. UtilMax sits in the tray and starts or stops separate programs. One that is off isn't running at all.
+
+| Utility | What it does | Where it lives |
+|---|---|---|
+| **DockIt** | A dock for your apps on every screen. Drop an app on it to pin it. | here, `dockit/` |
+| **Colour picker** | Win+Shift+C, click any pixel, its colour code is copied. | here, `picker/` |
+| **LiveWall** | Live wallpaper for the desktop and the lock screen. | its own project |
+| **AudioSplit** | Plays sound on more than one pair of earphones. | its own project |
+| **PocketDesk server** | What the phone's deck connects to. | its own project |
+| **Project tracker** | Reports git status to the projects dashboard. | its own project |
+
+Every one of them also works and is released without UtilMax. `DockIt.exe` and `ColourPicker.exe` are single files that need nothing else. The other four keep their own installers; UtilMax finds them where those put them, and says so when one isn't installed.
+
+## Use it
+
+Run `UtilMax.exe`. Click the tray icon for the window, right-click it for quick switches. The first run changes nothing: it only notes what is already running.
+
+**DockIt**: drag apps, shortcuts, files, folders or links onto the dock to pin them, along it to reorder, off it to unpin (Undo shows for a few seconds). Dropping a document on an app's icon opens it with that app; with Alt, a picture becomes the icon. Click an open app to bring it forward, click again to put it away; Shift-click or middle-click opens another window. While a window covers the dock, push the mouse against the screen edge or press Ctrl+Alt+Space. The first run takes over the pins of a Nexus dock if there is one, otherwise the taskbar's.
+
+**Colour picker**: the wheel zooms, arrow keys move one pixel, Esc cancels. If Win+Shift+C is taken, it is Ctrl+Alt+C.
+
+## Build
+
+    .\build.ps1                  # out\UtilMax.exe, DockIt.exe, ColourPicker.exe, app\UtilMaxSettings.exe
+    .\build.ps1 dockit           # one part: host, dockit, picker, settings
+    .\package.ps1                # dist\: a zip for UtilMax, and one each for DockIt and the colour picker
+
+Needs TDM-GCC and the .NET 10 SDK. The settings window needs the .NET 10 Desktop Runtime; the other programs need nothing.
+
+    out\DockIt.exe --selftest ; out\ColourPicker.exe --selftest ; out\UtilMax.exe --selftest
+    out\DockIt.exe --render dock.png 1920 1080 700 125      # draw it without showing it; DOCKIT_Theme=1 etc. try a setting
+    out\DockIt.exe --match                                  # which open window belongs to which pin
+    out\UtilMax.exe --status                                # what is installed, running and switched on
+
+## How it fits together
+
+- `host/` UtilMax itself. The window writes a switch to `HKCU\Software\UtilMax`; the host watches that key and acts. How each app is started and stopped is in the `Utils()` table: adding a utility is one entry there and a line of text in `settings/`.
+- Switching another app off uses that app's own way out, and keeps what it changes under `HKCU\Software\UtilMax\<id>` to put back later: LiveWall's two settings and its startup entry, the tracker's startup entry. PocketDesk runs from an administrator log-on task, so Windows asks for permission; `UtilMax.exe --admin` does only that.
+- `settings/` the window (WPF). Running only while it is open.
+- `common/draw.h` drawing for DockIt and the colour picker. Everything is drawn only while something moves.
+- Pins: `%APPDATA%\DockIt\pins.tsv`. Settings: `HKCU\Software\DockIt` and `HKCU\Software\ColourPicker`.
