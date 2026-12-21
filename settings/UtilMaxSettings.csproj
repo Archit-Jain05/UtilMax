@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The UtilMax window. It only writes settings (HKCU\Software\UtilMax, DockIt and ColourPicker) and asks
+       UtilMax.exe what is running; the programs themselves see the change and act. Open only while you use it. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>UtilMaxSettings</AssemblyName>
+    <RootNamespace>UtilMaxSettings</RootNamespace>
+    <ApplicationIcon>..\icons\utilmax.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- WPF's Windows 11 (Fluent) theme is marked experimental -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <Version>0.1.0</Version>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\icons\utilmax.ico" Link="utilmax.ico" />
+  </ItemGroup>
+
+</Project>
