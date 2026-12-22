@@ -368,7 +368,7 @@ static void Reveal(Dock& d, double secs);
 
 // The right-click menu: the pin's own part, then DockIt's settings. From the tray icon (d null) it is the settings only.
 static void Menu(Dock* d, int i) {
-    enum { OPEN = 1, FRESH, WHERE, NAME, ICON, PLAIN, GONE, ADD, SEP, APPS, UNDO, LOCK, LABELS, DOTS, SHADOW, QUIT, SHOW, WINDOW, PUSH, HOTKEY, PUFF, BOOT, NOTRAY, STRETCH,
+    enum { OPEN = 1, FRESH, WHERE, NAME, ICON, PLAIN, GONE, ADD, SEP, APPS, UNDO, LOCK, LABELS, DOTS, SHADOW, QUIT, SHOW, WINDOW, PUSH, HOTKEY, PUFF, BOOT, NOTRAY, STRETCH, SNAP,
         EDGE = 100, ALIGN = 110, HIDE = 120, SIZE = 130, THEME = 140, HOVER = 150, LAUNCH = 160, SCREENS = 170, OFFSET = 180, GAP = 190, OPAC = 300, MAG = 310, REFL = 320, WINS = 1000 };
     static const int sizes[] = {24, 32, 40, 48, 56, 64, 80}, offs[] = {0, 4, 8, 12, 16, 24, 32}, gaps[] = {2, 4, 8, 12, 16}, ops[] = {50, 70, 80, 90, 100}, mags[] = {130, 160, 200, 250}, refl[] = {0, 20, 35, 50};
     bool win = !SettingsWindow().empty();
@@ -392,7 +392,7 @@ static void Menu(Dock* d, int i) {
     else if (win) { AppendMenuW(s, MF_STRING, WINDOW, L"Settings..."); AppendMenuW(s, MF_SEPARATOR, 0, nullptr); }
     if (gGone) AppendMenuW(s, MF_STRING, UNDO, (L"Put back " + gGone->name).c_str());
     AppendMenuW(s, MF_STRING, ADD, L"Pin a program or file..."); AppendMenuW(s, MF_STRING, APPS, L"Show all apps (drag them here)"); AppendMenuW(s, MF_STRING, SEP, L"Add a divider here"); AppendMenuW(s, MF_SEPARATOR, 0, nullptr);
-    Pick(s, L"Position", EDGE, gCfg.edge, {L"Bottom", L"Top", L"Left", L"Right"}); AppendMenuW(s, chk(gCfg.stretch), STRETCH, L"Fill the width");
+    Pick(s, L"Position", EDGE, gCfg.edge, {L"Bottom", L"Top", L"Left", L"Right"}); AppendMenuW(s, chk(gCfg.stretch), STRETCH, L"Fill the width"); AppendMenuW(s, chk(gCfg.snap), SNAP, L"Drag to a screen edge to open there");
     if (!gCfg.stretch) Pick(s, L"Align", ALIGN, gCfg.align, {L"Start", L"Centre", L"End"});
     Pick(s, L"Show on", SCREENS, gCfg.screens, {L"Every screen", L"Main screen only"}); PickNum(s, L"Distance from the edge", OFFSET, gCfg.offset, offs, 7, L" px");
     AppendMenuW(s, MF_SEPARATOR, 0, nullptr);
@@ -422,6 +422,7 @@ static void Menu(Dock* d, int i) {
     case HOTKEY: SetCfg(&Cfg::hotkey, !gCfg.hotkey); break;
     case PUFF: SetCfg(&Cfg::puff, !gCfg.puff); break;
     case STRETCH: SetCfg(&Cfg::stretch, !gCfg.stretch); break;
+    case SNAP: SetCfg(&Cfg::snap, !gCfg.snap); break;
     case NOTRAY: SetCfg(&Cfg::tray, 0); break;
     case BOOT: {
         wchar_t b[1024]; GetModuleFileNameW(nullptr, b, 1024); wstring v = wstring(L"\"") + b + L"\"";
@@ -467,6 +468,8 @@ static void Menu(Dock* d, int i) {
 // ================================================================ windows
 static Dock* Of(HWND h) { return (Dock*)GetWindowLongPtrW(h, GWLP_USERDATA); }
 static struct { int pin = -1; POINT at{}; } gPress;
+#include "snap.h"
+
 static Dock* DockAt(POINT p, float& u) {   // the dock whose bar the point is close to
     for (auto& d : gDocks) if (PtInRect(&d->mon, p) && d->shown) {
         RECT b = BarRect(*d); POINT o = Origin(*d); InflateRect(&b, d->base * 2, d->base); u = float(d->Horz() ? p.x - o.x : p.y - o.y);
@@ -476,8 +479,9 @@ static Dock* DockAt(POINT p, float& u) {   // the dock whose bar the point is cl
     return nullptr;
 }
 static void DragMove() {
-    POINT p; GetCursorPos(&p); float u = 0; Dock* on = DockAt(p, u); gFx.off = !on;
+    POINT p; GetCursorPos(&p); float u = 0; Dock* on = DockAt(p, u);
     for (auto& d : gDocks) { int at = d.get() == on ? DropSlot(*d, u) : -1; if (at != d->dropAt) { d->dropAt = at; d->dirty = true; } }
+    SnapTrack(on || !Snappable(*gPins[gDrag]) ? nullptr : &p); gFx.off = !on && !gSnap.hit.any;   // (faded: it would be unpinned)
 }
 static void DragStart(Dock& d) {
     gDrag = gPress.pin; Pin& x = *gPins[gDrag]; auto f = x.pic.find(d.base); gFx.size = d.base; gFx.pic = f == x.pic.end() ? Img() : f->second; gFx.drag = true; gFx.off = false;
@@ -487,8 +491,10 @@ static void DragStart(Dock& d) {
 static void DragEnd(bool commit) {
     if (gDrag < 0) return;
     int from = gDrag, to = -1; for (auto& d : gDocks) if (d->dropAt >= 0) to = d->dropAt;
+    SnapHit snap = gSnap.hit; SnapHide();
     gDrag = -1; gFx.drag = false; gPress.pin = -1; ReleaseCapture(); GetCursorPos(&gFx.at);
     if (commit && to >= 0) { MovePin(from, to); PinsChanged(); }
+    else if (commit && snap.any) OpenIn(gPins[from], snap.to, snap.max);   // dropped on a screen edge: open it there
     else if (commit) { if (gCfg.puff) { gFx.puff = Now(); gFx.tint = gPins[from]->tint; } Remove(from); }
     for (auto& d : gDocks) { d->dropAt = -1; d->slot.assign(gPins.size() + 1, 0); d->dirty = true; }
     Wake();
@@ -599,7 +605,7 @@ static LRESULT CALLBACK CtlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_APP_TRAY: if (l == WM_LBUTTONUP && OpenSettings()) return 0; if (l == WM_LBUTTONUP || l == WM_RBUTTONUP) Menu(nullptr, -1); return 0;   // click: the window; right-click: the menu
     case WM_TIMER:
         if (w != T_FRAME && w != T_POLL) KillTimer(h, w);
-        if (w == T_SCAN || w == T_POLL) Scan();
+        if (w == T_SCAN || w == T_POLL || w == T_SNAP) { Scan(); if (!gPending.empty()) PlacePending(); }
         if (w == T_LEAVE) {
             double now = Now(), next = 0; if (gGone && now >= gGoneTill) { gGone = nullptr; DirtyAll(); }
             Scan(); for (auto& d : gDocks) { if (d->hold > now) next = std::max(next, d->hold - now); if (d->want && MouseInBand(*d)) next = std::max(next, .25); }   // (looked at again while it rests there)
@@ -641,7 +647,9 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     typedef BOOL(WINAPI * SDA)(HANDLE); if (auto f = (SDA)(void*)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext")) f((HANDLE)-4);
     if (a1 == L"--quit") { if (HWND h = FindWindowW(L"DockItCtl", nullptr)) PostMessageW(h, WM_CLOSE, 0, 0); return 0; }
     ULONG_PTR gp; Gdiplus::GdiplusStartupInput gi; Gdiplus::GdiplusStartup(&gp, &gi, nullptr); OleInitialize(nullptr); LoadCfg();
-    if (a1 == L"--render" || a1 == L"--selftest" || a1 == L"--match" || a1 == L"--icons") { gQuiet = true; int r = a1 == L"--selftest" ? SelfTest() : a1 == L"--match" ? Matches() : a1 == L"--icons" ? Icons(argc, argv) : argc > 2 ? Render(argc, argv) : 2; fflush(stdout); return r; }
+    if (a1 == L"--render" || a1 == L"--selftest" || a1 == L"--match" || a1 == L"--icons" || a1 == L"--render-snap") {
+        gQuiet = true; int r = a1 == L"--selftest" ? SelfTest() : a1 == L"--match" ? Matches() : a1 == L"--icons" ? Icons(argc, argv) : a1 == L"--render-snap" ? RenderSnap(argc, argv) : argc > 2 ? Render(argc, argv) : 2;
+        fflush(stdout); return r; }
     if (a1 == L"--pin") {   // the settings window's "Add app": pinned the way a drop pins it, then the dock is told
         if (argc < 3) return 2; LoadPins(); IShellItem* it = nullptr; int r = 1;
         if (SUCCEEDED(SHCreateItemFromParsingName(argv[2], nullptr, IID_IShellItem, (void**)&it))) { if (auto p = PinFromItem(it)) { gPins.push_back(p); SavePins(); r = 0; } it->Release(); }
@@ -655,6 +663,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     wc.lpfnWndProc = EdgeProc; wc.lpszClassName = L"DockItEdge"; RegisterClassW(&wc); wc.lpfnWndProc = DefWindowProcW; wc.lpszClassName = L"DockItFx"; RegisterClassW(&wc);
     gCtl = CreateWindowExW(WS_EX_TOOLWINDOW, L"DockItCtl", L"DockIt", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, hi, nullptr);
     gFx.h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, L"DockItFx", L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, hi, nullptr);
+    gSnap.h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, L"DockItFx", L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, hi, nullptr);
     LoadPins(); BuildDocks(true);
     gTaskbarMsg = RegisterWindowMessageW(L"TaskbarCreated"); if (gCfg.tray) Tray(true);
     if (RegisterShellHookWindow(gCtl)) gShellMsg = RegisterWindowMessageW(L"SHELLHOOK");

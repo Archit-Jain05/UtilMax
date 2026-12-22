@@ -28,6 +28,16 @@ static int Icons(int argc, wchar_t** argv) {
     return 0;
 }
 
+// --render-snap out.png x y: what dragging an app to (x, y) on the main screen shows (over a plain shade)
+static int RenderSnap(int argc, wchar_t** argv) {
+    if (argc < 5) return 2; MONITORINFO mi{sizeof mi}; GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
+    gSnap.mon = mi.rcMonitor; gSnap.work = mi.rcWork; gSnap.s = GetDpiForSystem() / 96.f;
+    gSnap.hit = SnapAt({_wtoi(argv[3]), _wtoi(argv[4])}, gSnap.mon, gSnap.work, gSnap.s, true);
+    Img o(gSnap.mon.right - gSnap.mon.left, gSnap.mon.bottom - gSnap.mon.top); Surf f{o.w, o.h, o.px.data()}; SnapPaint(f);
+    for (auto& p : o.px) { uint32_t bg = 0xFF2B3550; Over(bg, p); p = bg; }
+    return SavePng(o, argv[2]) ? 0 : 1;
+}
+
 // What Windows hands over when this file or app is dragged.
 static IDataObject* Dragged(const wstring& path) {
     static const GUID kData = {0xB8C0BD9F, 0xED24, 0x455C, {0x83, 0xE6, 0xD5, 0x39, 0x0C, 0x4F, 0xE8, 0xC4}};   // BHID_DataObject
@@ -123,6 +133,19 @@ static int SelfTest() {
         std::string s = U8(L"run\techo ok> \"" + out + L"\"\nwait\t0.1\n"); HANDLE h = CreateFileW(f.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); DWORD n; WriteFile(h, s.data(), (DWORD)s.size(), &n, nullptr); CloseHandle(h);
         double t = Now(); RunWorkflow(f); bool ran = GetFileAttributesW(out.c_str()) != INVALID_FILE_ATTRIBUTES, waited = Now() - t >= .09; DeleteFileW(f.c_str()); DeleteFileW(out.c_str());
         Pin w; w.target = L"workflow:x"; Win any{}; ok("workflow: runs its steps, has no windows", ran && waited && w.Flow() && !Match(w, any));
+    }
+    {   // dropping on a screen edge: halves at the sides, quarters in the corners, the layouts bar at the top
+        RECT mon{0, 0, 1920, 1080}, work{0, 40, 1920, 1080}; float s = 1.25f;
+        SnapHit l = SnapAt({1, 500}, mon, work, s, false), r = SnapAt({1918, 500}, mon, work, s, false), q = SnapAt({1, 1078}, mon, work, s, false);
+        SnapHit top = SnapAt({960, 1}, mon, work, s, false), mid = SnapAt({960, 500}, mon, work, s, false);
+        RECT z = ZoneIn(Thumb(SnapBar(work, s), 4, s), kLayouts[4][1], s); SnapHit on = SnapAt({(z.left + z.right) / 2, (z.top + z.bottom) / 2}, mon, work, s, true);
+        RECT L{0, 40, 960, 1080}, R{960, 40, 1920, 1080}, BL{0, 560, 960, 1080}, TR{960, 40, 1920, 560};
+        ok("snap: edges, corners, the top and its layouts", l.any && EqualRect(&l.to, &L) && EqualRect(&r.to, &R) && EqualRect(&q.to, &BL) && top.bar && top.max && EqualRect(&top.to, &work)
+            && !mid.any && !mid.bar && on.any && on.lay == 4 && on.zone == 1 && EqualRect(&on.to, &TR));
+        // and a window put there fills it (a hidden one, so nothing shows on screen)
+        HWND w = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_OVERLAPPEDWINDOW, 300, 300, 400, 300, nullptr, nullptr, nullptr, nullptr);
+        RECT want{100, 140, 1060, 1080}, got; Place(w, want, false); GetWindowRect(w, &got); RECT fr = got; DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &fr, sizeof fr); DestroyWindow(w);
+        ok("snap: a window put in a zone fills it", EqualRect(&fr, &want) || EqualRect(&got, &want));
     }
     // auto-hide: a dock that is up stays up while the mouse rests between it and the screen edge
     ok("the strip along the edge keeps it up", InBand(k, {960, 1079}) && InBand(k, {5, 1079}) && !InBand(k, {960, 1060}) && !InBand(k, {960, 200}));

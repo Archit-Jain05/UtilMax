@@ -14,7 +14,7 @@ static HINSTANCE gInst;
 static HWND gCtl;                       // hidden: timers, shell hook, hotkey, settings
 static bool gQuiet;                     // --render / --selftest: nothing on screen, nothing saved
 enum { WM_APP_CFG = WM_APP + 1, WM_APP_ICONS, WM_APP_SHOW, WM_APP_TRAY, WM_APP_PINS };   // WM_APP_PINS: pins.tsv was changed elsewhere (the settings window)
-enum { T_SCAN = 1, T_POLL, T_LEAVE, T_FRAME, T_LAYOUT, T_TRIM, T_EDGE };
+enum { T_SCAN = 1, T_POLL, T_LEAVE, T_FRAME, T_LAYOUT, T_TRIM, T_EDGE, T_SNAP };
 
 static wstring Lower(wstring s) { CharLowerBuffW(&s[0], (DWORD)s.size()); return s; }
 static wstring Env(const wchar_t* s) { wchar_t b[1024]; ExpandEnvironmentStringsW(s, b, 1024); return b; }
@@ -25,7 +25,7 @@ static wstring Ext(const wstring& p) { wstring f = FileName(p); size_t i = f.rfi
 static wstring Stem(const wstring& p) { wstring f = FileName(p); size_t i = f.rfind(L'.'); return i == wstring::npos || !i ? f : f.substr(0, i); }
 
 // ================================================================ settings
-struct Cfg { int edge, align, hide, icon, gap, offset, opacity, theme, hover, mag, launch, puff, labels, shadows, dots, locked, screens, hotkey, push, tray, stretch, margin, reflect; } gCfg;
+struct Cfg { int edge, align, hide, icon, gap, offset, opacity, theme, hover, mag, launch, puff, labels, shadows, dots, locked, screens, hotkey, push, tray, stretch, margin, reflect, snap; } gCfg;
 enum { E_BOTTOM, E_TOP, E_LEFT, E_RIGHT };
 enum { H_DODGE, H_AUTO, H_TOP, H_RESERVE };
 enum { HV_NONE, HV_MAGNIFY, HV_BOUNCE, HV_GLOW };
@@ -55,6 +55,7 @@ static const struct { const wchar_t* name; int Cfg::*f; int def, lo, hi; } kCfg[
     {L"Stretch", &Cfg::stretch, 1, 0, 1},         // the bar fills the width, icons spread out evenly
     {L"Margin", &Cfg::margin, 19, 0, 400},        // and leaves this much at the sides (19 = 24 px at 125 %)
     {L"Reflection", &Cfg::reflect, 0, 0, 100},    // a mirror image under the icons, this strong in %; 0 = none
+    {L"Snap", &Cfg::snap, 1, 0, 1},               // drag an app to a screen edge to open it there (snap.h)
 };
 static void LoadCfg() {
     for (auto& c : kCfg) {

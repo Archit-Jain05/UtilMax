@@ -36,6 +36,7 @@ const kSettings = <String, Setting>{
   'Stretch': Setting(1, 0, 1),
   'Margin': Setting(19, 0, 400),
   'Reflection': Setting(0, 0, 100),
+  'Snap': Setting(1, 0, 1),
 };
 
 /// Every setting from what is stored: a missing or out-of-range value is the default, as in the dock.

@@ -216,6 +216,7 @@ public partial class MainWindow : Window
         Toggle(DockKey, "EdgePush", 1, "Push the edge to show it", "Move the mouse against the screen edge");
         Toggle(DockKey, "Hotkey", 1, "Ctrl+Alt+Space shows it");
         Toggle(DockKey, "Tray", 1, "Icon in the system tray", "Click it for these settings");
+        Toggle(DockKey, "Snap", 1, "Drag an app to a screen edge to open it there", "A half at the sides, a quarter in the corners, more layouts at the top");
         Section("Look");
         Choose(DockKey, "Theme", 0, "Theme", "Pulse matches your desktop widgets", "Night", "Light", "Clear", "Pulse", "Accent colour");
         Slide(DockKey, "IconSize", 36, 20, 96, 2, " px", "Icon size", "Smaller when they wouldn't all fit");

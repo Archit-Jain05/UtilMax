@@ -316,6 +316,9 @@ class _HomeState extends State<Home> {
               row('Push the mouse against the edge', trailing: toggle('EdgePush')),
               row('Ctrl+Alt+Space', sub: 'Shows the dock for a few seconds', trailing: toggle('Hotkey')),
             ]),
+            group('Open apps in place', [
+              row('Drag an app to a screen edge', sub: 'It opens there: a half at the sides, a quarter in the corners, more layouts at the top', trailing: toggle('Snap')),
+            ]),
           ]),
         Tab.look => columns([
             group('Bar', [
