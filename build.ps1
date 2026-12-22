@@ -1,6 +1,6 @@
 # Builds everything into out\: UtilMax.exe, DockIt.exe, ColourPicker.exe and app\UtilMaxSettings.exe.
 #   .\build.ps1            all of it, side by side
-#   .\build.ps1 dockit     one part: host, dockit, picker, settings or docksettings
+#   .\build.ps1 dockit     one part: host, dockit, picker, settings or docksettings (several: dockit,picker)
 # Needs TDM-GCC (g++, windres), the .NET 10 SDK and Flutter (no Visual Studio). Close a program before building it: Windows locks running files.
 param([string[]]$Parts = @('host', 'dockit', 'picker', 'settings', 'docksettings'))
 $ErrorActionPreference = 'Stop'
