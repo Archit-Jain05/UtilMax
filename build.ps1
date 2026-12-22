@@ -5,7 +5,7 @@
 param([string[]]$Parts = @('host', 'dockit', 'picker', 'settings'))
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$version = '0.1.0'
+$version = (Get-Content VERSION -TotalCount 1).Trim()   # the one place the version is set
 New-Item -ItemType Directory -Force out, obj | Out-Null
 
 $native = @{
