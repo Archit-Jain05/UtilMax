@@ -26,6 +26,8 @@ Run `UtilMax.exe`. Click the tray icon for the window, right-click it for quick 
 
 **DockIt**: drag apps, shortcuts, files, folders or links onto the dock to pin them, along it to reorder, off it to unpin (Undo shows for a few seconds). Dropping a document on an app's icon opens it with that app; with Alt, a picture becomes the icon. Click an open app to bring it forward, click again to put it away; Shift-click or middle-click opens another window. While an app fills the screen, the dock hides; to bring it back, push the mouse against the screen edge or press Ctrl+Alt+Space. Click its tray icon for the settings window (right-click for a quick menu): your dock, drawn live across the top, and tabs for layout, look, motion, pins, workflows and general settings. Every change shows on the dock at once; there is no Save.
 
+**Open apps in place**: drag an app off the dock onto a screen edge to open it there, the way Windows snaps a window: the left or right edge for a half, a corner for a quarter, the top for a bar of layouts (halves, two thirds and a third, thirds, a half and two quarters, quarters), or the very top for the whole screen. An app that's already open has its window moved there. Dropping anywhere else still unpins it.
+
 **Workflow pins**: a pin with your own name and icon that runs steps when clicked: open apps, files, folders or links, run commands (in a hidden command prompt, one after another), wait. Make them on the Workflows tab; they're kept in `%APPDATA%\DockIt\workflows`. The first run takes over the pins of a Nexus dock if there is one, otherwise the taskbar's.
 
 **Colour picker**: the wheel zooms, arrow keys move one pixel, Esc cancels. If Win+Shift+C is taken, it is Ctrl+Alt+C.
