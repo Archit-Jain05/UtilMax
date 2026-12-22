@@ -1,0 +1,423 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-22T06:37:53+00:00",
+  "title": "Design System: DockIt Settings",
+  "extensions": {
+    "colorMeta": {
+      "black": {
+        "role": "neutral",
+        "displayName": "True Black",
+        "canonical": "#000000",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "#1C1C1E",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#252526",
+          "#424243",
+          "#616163",
+          "#828284",
+          "#A5A5A7",
+          "#C9C9CA",
+          "#EEEEEF"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#2C2C2E",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#252526",
+          "#424243",
+          "#616163",
+          "#828284",
+          "#A5A5A6",
+          "#C9C9CA",
+          "#EEEEEF"
+        ]
+      },
+      "control": {
+        "role": "neutral",
+        "displayName": "Control",
+        "canonical": "#2C2C2E",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#252526",
+          "#424243",
+          "#616163",
+          "#828284",
+          "#A5A5A6",
+          "#C9C9CA",
+          "#EEEEEF"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Raised",
+        "canonical": "#3A3A3C",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252526",
+          "#424243",
+          "#616163",
+          "#828284",
+          "#A5A5A6",
+          "#C9C9CA",
+          "#EEEEEF"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#F5F5F7",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252526",
+          "#424243",
+          "#616162",
+          "#828284",
+          "#A5A5A6",
+          "#C9C9CA",
+          "#EEEEEF"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "#98989D",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#252527",
+          "#424245",
+          "#616165",
+          "#828286",
+          "#A5A5A8",
+          "#C9C9CB",
+          "#EEEEF0"
+        ]
+      },
+      "hint": {
+        "role": "neutral",
+        "displayName": "Hint",
+        "canonical": "#A1A1A6",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#252527",
+          "#424245",
+          "#616165",
+          "#828286",
+          "#A5A5A8",
+          "#C9C9CB",
+          "#EEEEF0"
+        ]
+      },
+      "system-blue": {
+        "role": "primary",
+        "displayName": "System Blue",
+        "canonical": "#0A84FF",
+        "tonalRamp": [
+          "#000A22",
+          "#002353",
+          "#003E8A",
+          "#005CC6",
+          "#2280ED",
+          "#65A7FC",
+          "#9ECCFF",
+          "#D6F1FF"
+        ]
+      },
+      "deep-blue": {
+        "role": "primary",
+        "displayName": "Deep Blue",
+        "canonical": "#0060D0",
+        "tonalRamp": [
+          "#010A20",
+          "#032350",
+          "#093E85",
+          "#115CBF",
+          "#3980E6",
+          "#70A6F6",
+          "#A4CBFF",
+          "#DAF0FF"
+        ]
+      },
+      "on-blue": {
+        "role": "primary",
+        "displayName": "Blue Mist",
+        "canonical": "#D6E6FF",
+        "tonalRamp": [
+          "#090B10",
+          "#20252E",
+          "#3A4250",
+          "#566275",
+          "#768397",
+          "#9BA6B6",
+          "#C2CAD5",
+          "#EAEFF6"
+        ]
+      },
+      "switch-green": {
+        "role": "secondary",
+        "displayName": "Switch Green",
+        "canonical": "#30D158",
+        "tonalRamp": [
+          "#001100",
+          "#003100",
+          "#005401",
+          "#007A02",
+          "#009E34",
+          "#61BD6E",
+          "#9DDBA3",
+          "#D6FAD9"
+        ]
+      },
+      "danger-red": {
+        "role": "secondary",
+        "displayName": "Soft Danger Red",
+        "canonical": "#FF6961",
+        "tonalRamp": [
+          "#1C0202",
+          "#470C0C",
+          "#771B1A",
+          "#AB2B2A",
+          "#D3514B",
+          "#EA847B",
+          "#FEB3AB",
+          "#FFE2DD"
+        ]
+      },
+      "workflow-indigo": {
+        "role": "tertiary",
+        "displayName": "Workflow Indigo",
+        "canonical": "#5E5CE6",
+        "tonalRamp": [
+          "#070722",
+          "#1D1C53",
+          "#35338A",
+          "#4F4DC5",
+          "#6D71EC",
+          "#919BFB",
+          "#BAC3FF",
+          "#E5ECFF"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Pin or workflow name atop an editor."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Group and list-panel titles."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Row titles, field text, list names, readouts."
+      },
+      "tab": {
+        "displayName": "Tab",
+        "purpose": "Main tab bar; stage and list empty states."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Row sub-lines and in-row segment labels."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Button and pill labels."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "What a pin opens, under its name in a list."
+      }
+    },
+    "shadows": [],
+    "overlays": [
+      {
+        "name": "hover-wash",
+        "value": "#FFFFFF0F",
+        "purpose": "Hover on clickable rows."
+      },
+      {
+        "name": "stage-hairline",
+        "value": "1px #FFFFFF1F",
+        "purpose": "Frame drawn over the preview stage."
+      },
+      {
+        "name": "stage-pill",
+        "value": "#000000B3 fill, 1px #FFFFFF33 border",
+        "purpose": "Show the dock pill on any wallpaper."
+      },
+      {
+        "name": "focus-ring",
+        "value": "2px #0A84FF",
+        "purpose": "Keyboard focus on custom clickable rows."
+      }
+    ],
+    "motion": [
+      {
+        "name": "row-hover",
+        "value": "90ms linear",
+        "purpose": "Hover and selection fill on clickable rows."
+      },
+      {
+        "name": "preview-debounce",
+        "value": "250ms",
+        "purpose": "Delay after a change before the dock re-renders."
+      },
+      {
+        "name": "preview-crossfade",
+        "value": "220ms easeOutCubic",
+        "purpose": "New dock render fading in over the old."
+      },
+      {
+        "name": "pin-save-debounce",
+        "value": "700ms",
+        "purpose": "Typing in pin fields saved after a pause."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "two-columns",
+        "value": "900px"
+      },
+      {
+        "name": "window-min",
+        "value": "860x600"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Small native button on the control fill; every non-destructive action.",
+      "html": "<button class=\"ds-btn\">Show in Explorer</button>",
+      "css": ".ds-btn{font-family:'SF Pro Display',-apple-system,sans-serif;font-size:13px;font-weight:500;color:#F5F5F7;background:#2C2C2E;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;transition:opacity .1s}.ds-btn:hover{opacity:.85}.ds-btn:active{opacity:.6}.ds-btn:focus-visible{outline:2px solid #0A84FF;outline-offset:1px}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "The same button with soft red text, for Turn off, Remove, Unpin and Delete.",
+      "html": "<button class=\"ds-btn-danger\">Unpin from the dock</button>",
+      "css": ".ds-btn-danger{font-family:'SF Pro Display',-apple-system,sans-serif;font-size:13px;font-weight:500;color:#FF6961;background:#2C2C2E;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;transition:opacity .1s}.ds-btn-danger:hover{opacity:.85}.ds-btn-danger:active{opacity:.6}.ds-btn-danger:focus-visible{outline:2px solid #0A84FF;outline-offset:1px}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "text-field",
+      "description": "CupertinoTextField on the control fill, hint-grey placeholder, blue cursor.",
+      "html": "<input class=\"ds-input\" placeholder=\"The app's own folder\">",
+      "css": ".ds-input{font-family:'SF Pro Display',-apple-system,sans-serif;font-size:15px;color:#F5F5F7;background:#2C2C2E;border:none;border-radius:8px;padding:8px 10px;width:300px;caret-color:#0A84FF}.ds-input::placeholder{color:#A1A1A6}.ds-input:focus-visible{outline:2px solid #0A84FF;outline-offset:0}"
+    },
+    {
+      "name": "Tab Bar",
+      "kind": "nav",
+      "refersTo": "tab-bar",
+      "description": "Centred sliding segmented control under the stage; the only navigation.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button class=\"on\">Layout</button><button>Look</button><button>Motion</button><button>Pins</button><button>Workflows</button><button>General</button></div>",
+      "css": ".ds-tabs{display:inline-flex;background:#2C2C2E;border-radius:9px;padding:2px;gap:2px}.ds-tabs button{font-family:'SF Pro Display',-apple-system,sans-serif;font-size:14px;color:#F5F5F7;background:transparent;border:none;border-radius:7px;padding:5px 14px;cursor:pointer;transition:background .2s}.ds-tabs button:hover{background:rgba(255,255,255,.06)}.ds-tabs button.on{background:#3A3A3C}.ds-tabs button:focus-visible{outline:2px solid #0A84FF}"
+    },
+    {
+      "name": "Group with Rows",
+      "kind": "card",
+      "refersTo": "group-panel",
+      "description": "Titled panel of 50 px rows with inset hairlines; the core settings unit.",
+      "html": "<div class=\"ds-group\"><div class=\"ds-group-t\">Bring it back</div><div class=\"ds-panel\"><div class=\"ds-row\"><div><div class=\"ds-rt\">Push the mouse against the edge</div></div><span class=\"ds-sw on\"></span></div><div class=\"ds-row\"><div><div class=\"ds-rt\">Ctrl+Alt+Space</div><div class=\"ds-rs\">Shows the dock for a few seconds</div></div><span class=\"ds-sw\"></span></div></div></div>",
+      "css": ".ds-group{font-family:'SF Pro Display',-apple-system,sans-serif;background:#000;padding:12px;width:420px}.ds-group-t{font-size:17px;font-weight:500;color:#F5F5F7;padding:0 4px 8px}.ds-panel{background:#1C1C1E;border-radius:12px;overflow:hidden}.ds-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:50px;box-sizing:border-box;padding:9px 14px 9px 16px}.ds-row+.ds-row{box-shadow:inset 16px 0 0 #1C1C1E,inset 0 .8px 0 #2C2C2E}.ds-row:hover{background:rgba(255,255,255,.06)}.ds-rt{font-size:15px;color:#F5F5F7}.ds-rs{font-size:13px;color:#98989D;margin-top:2px}.ds-sw{width:51px;height:31px;border-radius:16px;background:#3A3A3C;position:relative;flex:none}.ds-sw:after{content:'';position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;transition:left .2s}.ds-sw.on{background:#30D158}.ds-sw.on:after{left:22px}"
+    },
+    {
+      "name": "Choice Row",
+      "kind": "custom",
+      "refersTo": "row",
+      "description": "Whole-row radio choice: check mark, no fill; focus is a 2 px blue border.",
+      "html": "<div class=\"ds-panel2\"><button class=\"ds-choice on\"><span><b>When an app fills the screen</b><i>Shows again when you push the edge</i></span><svg width=\"18\" height=\"18\" viewBox=\"0 0 18 18\"><path d=\"M3 9.5l4 4 8-9\" stroke=\"#0A84FF\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></button><button class=\"ds-choice\"><span><b>Always</b><i>Until you push the edge or press Ctrl+Alt+Space</i></span></button></div>",
+      "css": ".ds-panel2{background:#1C1C1E;border-radius:12px;overflow:hidden;width:420px}.ds-choice{font-family:'SF Pro Display',-apple-system,sans-serif;display:flex;width:100%;align-items:center;justify-content:space-between;text-align:left;background:transparent;border:none;min-height:50px;padding:9px 14px 9px 16px;cursor:pointer;transition:background 90ms}.ds-choice+.ds-choice{border-top:.8px solid #2C2C2E}.ds-choice:hover{background:rgba(255,255,255,.06)}.ds-choice:focus-visible{outline:2px solid #0A84FF;outline-offset:-2px}.ds-choice b{display:block;font-weight:400;font-size:15px;color:#F5F5F7}.ds-choice i{display:block;font-style:normal;font-size:13px;color:#98989D;margin-top:2px}"
+    },
+    {
+      "name": "List Row",
+      "kind": "custom",
+      "refersTo": "list-row-selected",
+      "description": "Pin or workflow in a list panel; selected is filled deep blue.",
+      "html": "<div class=\"ds-list\"><div class=\"ds-li on\"><span class=\"ds-ic\"></span><span><b>New workflow</b><i>Workflow</i></span></div><div class=\"ds-li\"><span class=\"ds-ic g\"></span><span><b>Chrome</b><i>chrome.exe</i></span></div></div>",
+      "css": ".ds-list{font-family:'SF Pro Display',-apple-system,sans-serif;background:#1C1C1E;border-radius:12px;padding:6px;width:330px}.ds-li{display:flex;align-items:center;gap:12px;padding:7px 4px 7px 10px;border-radius:8px;cursor:pointer;transition:background 90ms}.ds-li:hover{background:rgba(255,255,255,.06)}.ds-li.on{background:#0060D0}.ds-li:focus-visible{outline:2px solid #0A84FF}.ds-ic{width:28px;height:28px;border-radius:6px;background:#5E5CE6;flex:none}.ds-ic.g{background:#3A3A3C}.ds-li b{display:block;font-weight:400;font-size:15px;color:#F5F5F7}.ds-li i{display:block;font-style:normal;font-size:12px;color:#98989D}.ds-li.on i{color:#D6E6FF}"
+    },
+    {
+      "name": "Preview Stage",
+      "kind": "custom",
+      "refersTo": "stage",
+      "description": "The real dock rendered on the wallpaper, with the Show the dock pill.",
+      "html": "<div class=\"ds-stage\"><div class=\"ds-dock\"></div><button class=\"ds-pill\">Show the dock</button></div>",
+      "css": ".ds-stage{position:relative;height:96px;width:600px;border-radius:14px;background:linear-gradient(#2a3140,#3A3A3C);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);overflow:hidden}.ds-dock{position:absolute;left:16px;right:16px;bottom:8px;height:36px;border-radius:12px;background:rgba(0,0,0,.9)}.ds-pill{font-family:'SF Pro Display',-apple-system,sans-serif;position:absolute;top:10px;right:10px;font-size:13px;font-weight:500;color:#F5F5F7;background:rgba(0,0,0,.7);border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:6px 14px;cursor:pointer}.ds-pill:hover{background:rgba(0,0,0,.85)}.ds-pill:focus-visible{outline:2px solid #0A84FF}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Dock Is the Header",
+    "overview": "The window is a black, Apple-like settings app in the owner's own idiom: true black ground, grouped panels of near-black, SF Pro Display everywhere, and native Cupertino controls (sliding segmented controls, switches, sliders, text fields) left in their own shapes. Nothing is decorated. The one picture in the window is the user's real dock, rendered by DockIt itself onto a slice of their own wallpaper, sitting in a rounded stage across the top. It cross-fades to a new render each time a setting changes.\n\nBelow the stage a centred segmented tab bar (Layout, Look, Motion, Pins, Workflows, General) replaces the long scroll. Settings tabs lay grouped panels out in two columns. The Pins and Workflows tabs use a list panel on the left and an editor on the right. Density is calm macOS System Settings: rows at least 50 px tall, one plain-language title per row, and a muted line under it when the setting needs explaining.\n\nThe native title bar is dark, with its caption colour set to black (DWM caption colour 0), so the window chrome and the page read as one black surface.",
+    "keyCharacteristics": [
+      "True black page; tonal layering (black, then panel, then control, then raised) instead of shadows.",
+      "One family, SF Pro Display, with weights 400, 500 and 700 only.",
+      "System blue for selection, focus and slider fill; system green only on switch tracks.",
+      "Native Cupertino controls, restyled only by colour.",
+      "Live changes with no Save button. The preview stage is the feedback."
+    ],
+    "rules": [
+      {
+        "name": "The One Accent Rule",
+        "body": "Blue means \"this is chosen\" or \"this has focus\". Green means \"this switch is on\" and appears nowhere else. Red appears only as text on a destructive button. Don't add a fourth colour to the UI.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tonal Ladder Rule",
+        "body": "Depth goes black, then panel, then control, then raised, always in that order. A control never sits directly on black without a panel, except for the tab bar and the stage pill.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Every label is plain sentence-case English: \"Distance from the edge\", \"Pins and workflows\". There are no uppercase labels and no small tags above group titles; the 17 px medium title is the only heading.",
+        "section": "typography"
+      },
+      {
+        "name": "The Wide Row Rule",
+        "body": "When a row's control is wide (the four- and three-way Effect segments), its sub-line moves below the control and spans the full row instead of squeezing the title.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat Panel Rule",
+        "body": "Panels never cast shadows or carry borders. A panel is separated from black by its fill alone.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do put every new setting in a titled group as a row: a plain-language title, plus a one-line muted sub-line when a newcomer would need it.",
+      "Do use native Cupertino controls restyled only with the palette tokens: segmented for choices, switch for on/off, a 180 × 30 px slider with a tabular readout for amounts.",
+      "Do apply changes immediately and let the stage show them. There is no Save button.",
+      "Do use the wide row whenever a trailing control would squeeze the title.",
+      "Do give every clickable custom element hover, keyboard focus (2 px system blue) and Enter or Space activation, as `_Tappable` does."
+    ],
+    "donts": [
+      "Don't add shadows, borders or gradients to panels. Depth comes from the tonal ladder.",
+      "Don't use System Blue as a fill under white text. Use Deep Blue.",
+      "Don't use the system red (#FF453A) for danger text on dark controls. Use Soft Danger Red.",
+      "Don't use green for anything but a switch that is on.",
+      "Don't put small uppercase labels above group titles, or use any face other than SF Pro Display.",
+      "Don't go back to one long scroll or a sidebar of switches. Settings live under the tab bar in two columns."
+    ]
+  }
+}
