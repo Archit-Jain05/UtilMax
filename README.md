@@ -13,6 +13,13 @@ Small Windows utilities behind one switch each. UtilMax sits in the tray and sta
 
 Every one of them also works and is released without UtilMax. `DockIt.exe` and `ColourPicker.exe` are single files that need nothing else. The other four keep their own installers; UtilMax finds them where those put them, and says so when one isn't installed.
 
+## Install
+
+- **UtilMax-Setup-x.y.z.exe**: UtilMax with DockIt and the colour picker. Its window needs Microsoft's .NET 10 Desktop Runtime; setup downloads it only if this PC doesn't have it.
+- **DockIt-Setup-x.y.z.exe**: just the dock. Nothing else needed; its settings are in its right-click menu.
+
+Both install for your account only, without administrator rights, into `%LOCALAPPDATA%\Programs`. Windows may warn that the installer isn't signed: choose **More info**, then **Run anyway**. Uninstalling UtilMax first gives every app back what switching it off changed. Your dock pins stay, in case you install DockIt again.
+
 ## Use it
 
 Run `UtilMax.exe`. Click the tray icon for the window, right-click it for quick switches. The first run changes nothing: it only notes what is already running.
@@ -25,7 +32,7 @@ Run `UtilMax.exe`. Click the tray icon for the window, right-click it for quick 
 
     .\build.ps1                  # out\UtilMax.exe, DockIt.exe, ColourPicker.exe, app\UtilMaxSettings.exe
     .\build.ps1 dockit           # one part: host, dockit, picker, settings
-    .\package.ps1                # dist\: a zip for UtilMax, and one each for DockIt and the colour picker
+    .\package.ps1                # dist\: the two installers (installer\*.iss, Inno Setup 6) and zips; the version is in VERSION
 
 Needs TDM-GCC and the .NET 10 SDK. The settings window needs the .NET 10 Desktop Runtime; the other programs need nothing.
 
