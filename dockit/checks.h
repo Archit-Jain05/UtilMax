@@ -106,6 +106,11 @@ static int SelfTest() {
     ok("a document on an icon opens with it, between icons pins it", on && between); gCfg.locked = 1; e = all; t->DragOver(0, at((cells[0].u + cells[1].u) / 2), &e); ok("a locked dock takes nothing", e == DROPEFFECT_NONE && k.dropAt == -1); gCfg.locked = 0; t->DragLeave(); o->Release();
     RECT wa{0, 40, 1920, 1080};
     ok("an app filling the screen counts, a window reaching the edge doesn't", Fills({-8, 32, 1928, 1088}, wa) && Fills({0, 40, 1920, 1080}, wa) && !Fills({100, 300, 1200, 1080}, wa) && !Fills({0, 40, 960, 1080}, wa));
+    {   // Fill the width: the bar's ends land on the margins (24 px in from the sides at 125 %)
+        Cfg was = gCfg; gCfg.stretch = 1; gCfg.margin = 19; gCfg.edge = E_BOTTOM; Dock w; w.mon = w.area = {0, 0, 1920, 1080}; w.s = 1.25f; Fit(w);
+        float from, to; Layout(w, &from, &to); float a0 = from - w.pad + w.gap / 2, a1 = to + w.pad - w.gap / 2; gCfg = was;
+        ok("Fill the width: from margin to margin", std::fabs(a0 - 24) < 1 && std::fabs(a1 - 1896) < 1);
+    }
     // auto-hide: a dock that is up stays up while the mouse rests between it and the screen edge
     ok("the strip along the edge keeps it up", InBand(k, {960, 1079}) && InBand(k, {5, 1079}) && !InBand(k, {960, 1060}) && !InBand(k, {960, 200}));
     gCfg.hide = H_AUTO; k.want = false; k.over = false; k.hold = 0; Evaluate(k); bool down = !k.want; k.hold = Now() + 5; Evaluate(k); bool up = k.want; k.hold = 0; k.want = false; Evaluate(k);

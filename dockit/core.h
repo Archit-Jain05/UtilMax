@@ -25,7 +25,7 @@ static wstring Ext(const wstring& p) { wstring f = FileName(p); size_t i = f.rfi
 static wstring Stem(const wstring& p) { wstring f = FileName(p); size_t i = f.rfind(L'.'); return i == wstring::npos || !i ? f : f.substr(0, i); }
 
 // ================================================================ settings
-struct Cfg { int edge, align, hide, icon, gap, offset, opacity, theme, hover, mag, launch, puff, labels, shadows, dots, locked, screens, hotkey, push, tray; } gCfg;
+struct Cfg { int edge, align, hide, icon, gap, offset, opacity, theme, hover, mag, launch, puff, labels, shadows, dots, locked, screens, hotkey, push, tray, stretch, margin, reflect; } gCfg;
 enum { E_BOTTOM, E_TOP, E_LEFT, E_RIGHT };
 enum { H_DODGE, H_AUTO, H_TOP, H_RESERVE };
 enum { HV_NONE, HV_MAGNIFY, HV_BOUNCE, HV_GLOW };
@@ -35,10 +35,10 @@ static const struct { const wchar_t* name; int Cfg::*f; int def, lo, hi; } kCfg[
     {L"Edge", &Cfg::edge, E_BOTTOM, 0, 3},        // bottom, top, left, right
     {L"Align", &Cfg::align, 1, 0, 2},             // start, centre, end
     {L"Hide", &Cfg::hide, H_DODGE, 0, 3},         // when an app fills the screen, always, never, never + windows stop above it
-    {L"IconSize", &Cfg::icon, 40, 20, 96},        // at 100 % scaling; made smaller when they wouldn't fit
+    {L"IconSize", &Cfg::icon, 36, 20, 96},        // at 100 % scaling; made smaller when they wouldn't fit
     {L"Gap", &Cfg::gap, 8, 0, 32},
     {L"Offset", &Cfg::offset, 8, 0, 64},          // distance from the screen edge
-    {L"Opacity", &Cfg::opacity, 60, 5, 100},      // the bar's, in %: see-through, like a Mac dock
+    {L"Opacity", &Cfg::opacity, 90, 5, 100},      // the bar's, in %: barely see-through
     {L"Theme", &Cfg::theme, 0, 0, 4},             // Night, Light, Clear, Pulse, Accent
     {L"Hover", &Cfg::hover, HV_MAGNIFY, 0, 3},    // none, magnify, bounce, glow
     {L"Magnify", &Cfg::mag, 160, 110, 250},       // the hovered icon's size in %
@@ -52,6 +52,9 @@ static const struct { const wchar_t* name; int Cfg::*f; int def, lo, hi; } kCfg[
     {L"Hotkey", &Cfg::hotkey, 1, 0, 1},           // Ctrl+Alt+Space shows the dock
     {L"EdgePush", &Cfg::push, 1, 0, 1},           // push the mouse against the edge to show it
     {L"Tray", &Cfg::tray, 1, 0, 1},               // an icon in the system tray, for the settings
+    {L"Stretch", &Cfg::stretch, 1, 0, 1},         // the bar fills the width, icons spread out evenly
+    {L"Margin", &Cfg::margin, 19, 0, 400},        // and leaves this much at the sides (19 = 24 px at 125 %)
+    {L"Reflection", &Cfg::reflect, 0, 0, 100},    // a mirror image under the icons, this strong in %; 0 = none
 };
 static void LoadCfg() {
     for (auto& c : kCfg) {
@@ -322,7 +325,7 @@ static float RestLen(const Dock& d) {
     for (float g : d.slot) t += g; return t;
 }
 static float RestStart(const Dock& d, float len) {
-    float m = d.off + d.pad; return gCfg.align == 0 ? m : gCfg.align == 2 ? d.Len() - len - m : (d.Len() - len) / 2;
+    float m = d.off + d.pad; return gCfg.stretch || gCfg.align == 1 ? (d.Len() - len) / 2 : gCfg.align == 0 ? m : d.Len() - len - m;
 }
 // Where every icon is right now. Icons near the mouse grow; the point under the mouse stays put, so nothing runs away.
 static std::vector<Cell> Layout(const Dock& d, float* from = nullptr, float* to = nullptr) {
@@ -391,6 +394,18 @@ static void Paint(Dock& d, Surf& f, double now) {
         if ((int)i == d.lastHot && d.glow > .01f) Disc(f, x, y, sz * .95f, p.tint, .55f * d.glow, sz * .95f);
         bool rest = std::fabs(sz - d.base) < .3f; auto g = p.pic.find(rest ? d.base : d.maxs);
         if (g == p.pic.end() && !p.pic.empty()) g = std::prev(p.pic.end());   // the right size is still being made
+        if (gCfg.reflect && g != p.pic.end()) {   // mirrored at the icon's foot, fading out across the bar below it
+            const Img& im = g->second; int n = g->first, m = (im.w - n) / 2, hr = int(d.pad + lift); float k = n / sz, foot = vi + lift;
+            for (int r = 0; r < hr; r++) {
+                int sy = m + n - 1 - int(r * k); if (sy < m) break;
+                float t = 1 - (r + .5f) / hr; uint32_t A = uint32_t(256 * gCfg.reflect / 100.f * t * t);
+                for (int q = 0; q < int(sz); q++) {
+                    uint32_t px = im.px[size_t(sy) * im.w + m + std::min(n - 1, int((q + .5f) * k))]; if (!px) continue;
+                    float rx, ry; At(d, c[i].u - sz / 2 + q + .5f, foot - r - .5f, rx, ry); int X = int(rx), Y = int(ry);
+                    if (X >= 0 && Y >= 0 && X < f.w && Y < f.h) Over(f.px[size_t(Y) * f.w + X], Mul(px, A));
+                }
+            }
+        }
         if (g != p.pic.end()) {
             float full = sz * g->second.w / float(g->first), px = x - full / 2, py = y - full / 2;
             if (rest && g->first == d.base) { full = (float)g->second.w; px = std::round(x - full / 2); if (d.slide >= 1 && lift == 0) py = std::round(y - full / 2); }
