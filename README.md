@@ -24,7 +24,9 @@ Both install for your account only, without administrator rights, into `%LOCALAP
 
 Run `UtilMax.exe`. Click the tray icon for the window, right-click it for quick switches. The first run changes nothing: it only notes what is already running.
 
-**DockIt**: drag apps, shortcuts, files, folders or links onto the dock to pin them, along it to reorder, off it to unpin (Undo shows for a few seconds). Dropping a document on an app's icon opens it with that app; with Alt, a picture becomes the icon. Click an open app to bring it forward, click again to put it away; Shift-click or middle-click opens another window. While an app fills the screen, the dock hides; to bring it back, push the mouse against the screen edge or press Ctrl+Alt+Space. Click its tray icon for the settings window (right-click for a quick menu). The first run takes over the pins of a Nexus dock if there is one, otherwise the taskbar's.
+**DockIt**: drag apps, shortcuts, files, folders or links onto the dock to pin them, along it to reorder, off it to unpin (Undo shows for a few seconds). Dropping a document on an app's icon opens it with that app; with Alt, a picture becomes the icon. Click an open app to bring it forward, click again to put it away; Shift-click or middle-click opens another window. While an app fills the screen, the dock hides; to bring it back, push the mouse against the screen edge or press Ctrl+Alt+Space. Click its tray icon for the settings window (right-click for a quick menu): your dock, drawn live across the top, and tabs for layout, look, motion, pins, workflows and general settings. Every change shows on the dock at once; there is no Save.
+
+**Workflow pins**: a pin with your own name and icon that runs steps when clicked: open apps, files, folders or links, run commands (in a hidden command prompt, one after another), wait. Make them on the Workflows tab; they're kept in `%APPDATA%\DockIt\workflows`. The first run takes over the pins of a Nexus dock if there is one, otherwise the taskbar's.
 
 **Colour picker**: the wheel zooms, arrow keys move one pixel, Esc cancels. If Win+Shift+C is taken, it is Ctrl+Alt+C.
 
@@ -34,7 +36,7 @@ Run `UtilMax.exe`. Click the tray icon for the window, right-click it for quick 
     .\build.ps1 dockit           # one part: host, dockit, picker, settings
     .\package.ps1                # dist\: the two installers (installer\*.iss, Inno Setup 6) and zips; the version is in VERSION
 
-Needs TDM-GCC, the .NET 10 SDK and Flutter. No Visual Studio: DockIt's settings window (`dockit_settings/`, Flutter, for Windows, macOS and Linux) gets its Windows launcher from `dockit_settings/launcher/launcher.cpp`, built with g++ against the engine's C interface, after `flutter assemble` compiles the app. `cd dockit_settings; flutter test` checks its settings match the dock's. The settings window needs the .NET 10 Desktop Runtime; the other programs need nothing.
+Needs TDM-GCC, the .NET 10 SDK and Flutter. No Visual Studio: DockIt's settings window (`dockit_settings/`, Flutter, for Windows, macOS and Linux) gets its Windows launcher from `dockit_settings/launcher/launcher.cpp`, built with g++ against the engine's C interface, after `flutter assemble` compiles the app. `cd dockit_settings; flutter test` checks its settings match the dock's and that pins and workflows round-trip through their files. The settings window needs the .NET 10 Desktop Runtime; the other programs need nothing.
 
     out\DockIt.exe --selftest ; out\ColourPicker.exe --selftest ; out\UtilMax.exe --selftest
     out\DockIt.exe --render dock.png 1920 1080 700 125      # draw it without showing it; DOCKIT_Theme=1 etc. try a setting

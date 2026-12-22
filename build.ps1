@@ -15,7 +15,7 @@ $native = @{
     picker = @{ src = 'picker\picker.cpp'; exe = 'ColourPicker'; ico = 'picker'; about = 'Colour picker'; libs = '-lgdiplus -lgdi32 -lshell32 -ladvapi32 -luser32' }
     # DockIt's settings window: a Flutter app, with a launcher built here instead of by Visual Studio
     docksettings = @{ src = 'dockit_settings\launcher\launcher.cpp'; exe = 'DockItSettings'; dir = 'out\DockItSettings'; flutter = 'dockit_settings'; ico = 'dockit'; about = 'DockIt settings'
-                      libs = "-Icommon -I$eph $eph\flutter_windows.dll.lib -ldwmapi -lgdiplus -lole32 -lshell32 -lgdi32 -luser32" }
+                      libs = "-I$eph $eph\flutter_windows.dll.lib -ldwmapi -lole32 -lshell32 -luser32" }
 }
 
 $jobs = foreach ($p in $Parts) {
@@ -33,7 +33,7 @@ $jobs = foreach ($p in $Parts) {
         $n = $using:n; $v = $using:version; $c = $v.Replace('.', ',') + ',0'; $dir = if ($n.dir) { $n.dir } else { 'out' }
         if ($n.flutter) {   # the app's Dart code, compiled ahead of time; also puts the engine files in windows\flutter\ephemeral
             Push-Location $n.flutter
-            $o = flutter assemble --no-version-check --output=build '-dTargetPlatform=windows-x64' '-dTrackWidgetCreation=false' '-dBuildMode=release' '-dTargetFile=lib/main.dart' '-dTreeShakeIcons=true' '-dDartObfuscation=false' release_bundle_windows-x64_assets 2>&1
+            $o = flutter assemble --no-version-check --output=build '-dTargetPlatform=windows-x64' '-dTrackWidgetCreation=false' '-dBuildMode=release' '-dTargetFile=lib/main.dart' '-dTreeShakeIcons=false'   <# (trimming dropped icons it should have kept) #> '-dDartObfuscation=false' release_bundle_windows-x64_assets 2>&1
             $bad = $LASTEXITCODE; Pop-Location; if ($bad) { throw "$($n.exe): $($o | Out-String)" }
         }
         # icon and version number, for Explorer and for UtilMax's window
