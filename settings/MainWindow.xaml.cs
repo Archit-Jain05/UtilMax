@@ -220,7 +220,7 @@ public partial class MainWindow : Window
         Choose(DockKey, "Theme", 0, "Theme", "Pulse matches your desktop widgets", "Night", "Light", "Clear", "Pulse", "Accent colour");
         Slide(DockKey, "IconSize", 40, 20, 96, 2, " px", "Icon size", "Smaller when they wouldn't all fit");
         Slide(DockKey, "Gap", 8, 0, 32, 1, " px", "Space between icons");
-        Slide(DockKey, "Opacity", 92, 5, 100, 1, "%", "How solid the bar is");
+        Slide(DockKey, "Opacity", 60, 5, 100, 1, "%", "How solid the bar is");
         Toggle(DockKey, "Labels", 1, "Show names", "Above the app you point at");
         Toggle(DockKey, "Dots", 1, "Dot under open apps");
         Toggle(DockKey, "Shadows", 1, "Icon shadows");

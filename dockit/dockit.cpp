@@ -361,7 +361,7 @@ static void Reveal(Dock& d, double secs);
 static void Menu(Dock* d, int i) {
     enum { OPEN = 1, FRESH, WHERE, NAME, ICON, PLAIN, GONE, ADD, SEP, APPS, UNDO, LOCK, LABELS, DOTS, SHADOW, QUIT, SHOW, WINDOW, PUSH, HOTKEY, PUFF, BOOT, NOTRAY,
         EDGE = 100, ALIGN = 110, HIDE = 120, SIZE = 130, THEME = 140, HOVER = 150, LAUNCH = 160, SCREENS = 170, OFFSET = 180, GAP = 190, OPAC = 300, MAG = 310, WINS = 1000 };
-    static const int sizes[] = {24, 32, 40, 48, 56, 64, 80}, offs[] = {0, 4, 8, 12, 16, 24, 32}, gaps[] = {2, 4, 8, 12, 16}, ops[] = {50, 70, 80, 92, 100}, mags[] = {130, 160, 200, 250};
+    static const int sizes[] = {24, 32, 40, 48, 56, 64, 80}, offs[] = {0, 4, 8, 12, 16, 24, 32}, gaps[] = {2, 4, 8, 12, 16}, ops[] = {40, 50, 60, 70, 85}, mags[] = {130, 160, 200, 250};
     wstring win = d ? L"" : SettingsWindow();
     HMENU m = CreatePopupMenu(), s = m; PinP p = i >= 0 ? gPins[i] : nullptr; auto chk = [](int v) { return UINT(MF_STRING | (v ? MF_CHECKED : 0)); };
     if (p) {

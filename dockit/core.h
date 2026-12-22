@@ -38,7 +38,7 @@ static const struct { const wchar_t* name; int Cfg::*f; int def, lo, hi; } kCfg[
     {L"IconSize", &Cfg::icon, 40, 20, 96},        // at 100 % scaling; made smaller when they wouldn't fit
     {L"Gap", &Cfg::gap, 8, 0, 32},
     {L"Offset", &Cfg::offset, 8, 0, 64},          // distance from the screen edge
-    {L"Opacity", &Cfg::opacity, 92, 5, 100},      // the bar's, in %
+    {L"Opacity", &Cfg::opacity, 60, 5, 100},      // the bar's, in %: see-through, like a Mac dock
     {L"Theme", &Cfg::theme, 0, 0, 4},             // Night, Light, Clear, Pulse, Accent
     {L"Hover", &Cfg::hover, HV_MAGNIFY, 0, 3},    // none, magnify, bounce, glow
     {L"Magnify", &Cfg::mag, 160, 110, 250},       // the hovered icon's size in %
@@ -65,10 +65,10 @@ static void SetCfg(int Cfg::*f, int v) {   // the watch thread sees the change a
     for (auto& c : kCfg) if (c.f == f) { DWORD d = v; RegSetKeyValueW(HKEY_CURRENT_USER, kKey, c.name, REG_DWORD, &d, 4); }
 }
 
-struct Theme { const wchar_t* name; uint32_t top, bottom, border, ink, label; };   // ARGB; the bar's alpha comes from Opacity
+struct Theme { const wchar_t* name; uint32_t top, bottom, border, ink, label; };   // ARGB; the bar's alpha comes from Opacity. One flat colour (top = bottom), like a Mac dock
 static const Theme kThemes[] = {
-    {L"Night", 0xFF2A2C33, 0xFF17181C, 0x40FFFFFF, 0xFFF1F2F5, 0xF01B1C20},
-    {L"Light", 0xFFFBFBFD, 0xFFE6E8EE, 0x90FFFFFF, 0xFF1D1F24, 0xF4F7F8FA},
+    {L"Night", 0xFF2C2C2E, 0xFF2C2C2E, 0x40FFFFFF, 0xFFF1F2F5, 0xF01B1C20},
+    {L"Light", 0xFFF2F2F5, 0xFFF2F2F5, 0x90FFFFFF, 0xFF1D1F24, 0xF4F7F8FA},
     {L"Clear", 0x00000000, 0x00000000, 0x00000000, 0xFFF1F2F5, 0xE61B1C20},
     {L"Pulse", 0xFF000000, 0xFF000000, 0xFF46484E, 0xFFEDEEF0, 0xF4000000},     // like the Pulse widgets' cards
     {L"Accent", 0, 0, 0x46FFFFFF, 0xFFF4F5F7, 0xF01B1C20},                      // Windows' accent colour, darkened
@@ -80,7 +80,7 @@ static Theme CurTheme() {
         if (!RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor", RRF_RT_REG_DWORD, nullptr, &raw, &n))
             c = 0xFF000000 | (raw & 0xFF) << 16 | (raw & 0xFF00) | (raw >> 16 & 0xFF);   // stored as ABGR
         auto dark = [&](float k) { return 0xFF000000 | uint32_t((c >> 16 & 255) * k) << 16 | uint32_t((c >> 8 & 255) * k) << 8 | uint32_t((c & 255) * k); };
-        t.top = dark(0.72f); t.bottom = dark(0.42f);
+        t.top = t.bottom = dark(0.55f);
     }
     return t;
 }
