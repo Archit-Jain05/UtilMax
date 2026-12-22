@@ -70,8 +70,16 @@ static RECT BarRect(const Dock& d) {
     At(d, a, d.off, x0, y0); At(d, b, d.off + Thick(d), x1, y1); POINT o = Origin(d);
     return {o.x + LONG(std::min(x0, x1)), o.y + LONG(std::min(y0, y1)), o.x + LONG(std::max(x0, x1)), o.y + LONG(std::max(y0, y1))};
 }
+static RECT EdgeOf(RECT r, int t) {   // the outer t pixels of a screen, on the dock's side
+    switch (gCfg.edge) { case E_BOTTOM: r.top = r.bottom - t; break; case E_TOP: r.bottom = r.top + t; break; case E_LEFT: r.right = r.left + t; break; default: r.left = r.right - t; }
+    return r;
+}
+// The strip between the bar and the screen edge. The dock is see-through there, so it doesn't feel a mouse resting in
+// it; without this, a dock brought up by pushing the edge would drop, and pop up again, under a mouse left at the edge.
+static bool InBand(const Dock& d, POINT p) { RECT r = EdgeOf(d.area, int(d.off + 3 * d.s)); return PtInRect(&r, p) != 0; }
+static bool MouseInBand(const Dock& d) { POINT p; GetCursorPos(&p); return InBand(d, p); }
 static void Evaluate(Dock& d) {
-    bool keep = d.over || d.forced || Now() < d.hold || gDrag >= 0 || gMenu;
+    bool keep = d.over || d.forced || Now() < d.hold || gDrag >= 0 || gMenu || (d.want && MouseInBand(d));
     bool w = gCfg.hide == H_DODGE ? !d.covered || keep : gCfg.hide == H_AUTO ? keep : true;
     if (d.full && !keep) w = false;
     if (w != d.want) { d.want = w; d.dirty = true; }
@@ -328,9 +336,28 @@ static void Pick(HMENU into, const wchar_t* title, int id, int now, std::initial
     HMENU m = CreatePopupMenu(); int i = 0; for (auto n : names) { AppendMenuW(m, MF_STRING | (i == now ? MF_CHECKED : 0), id + i, n); i++; }
     AppendMenuW(into, MF_POPUP, (UINT_PTR)m, title);
 }
-static void Menu(Dock& d, int i) {
-    enum { OPEN = 1, FRESH, WHERE, NAME, ICON, PLAIN, GONE, ADD, SEP, APPS, UNDO, LOCK, LABELS, DOTS, SHADOW, QUIT, EDGE = 100, ALIGN = 110, HIDE = 120, SIZE = 130, THEME = 140, HOVER = 150, LAUNCH = 160, SCREENS = 170, WINS = 200 };
-    static const int sizes[] = {24, 32, 40, 48, 56, 64, 80};
+static void PickNum(HMENU into, const wchar_t* title, int id, int now, const int* v, int n, const wchar_t* unit) {
+    HMENU m = CreatePopupMenu(); for (int i = 0; i < n; i++) AppendMenuW(m, MF_STRING | (v[i] == now ? MF_CHECKED : 0), id + i, (std::to_wstring(v[i]) + unit).c_str());
+    AppendMenuW(into, MF_POPUP, (UINT_PTR)m, title);
+}
+// The settings window, when UtilMax is installed (DockIt by itself has this menu only).
+static wstring SettingsWindow() {
+    wchar_t b[1024]; GetModuleFileNameW(nullptr, b, 1024); wstring here = DirOf(b) + L"\\app\\UtilMaxSettings.exe";
+    if (GetFileAttributesW(here.c_str()) != INVALID_FILE_ATTRIBUTES) return here;
+    wstring u = RegStr(HKEY_CURRENT_USER, L"Software\\UtilMax", L"ExePath"); if (u.empty()) return L"";
+    u = DirOf(u) + L"\\app\\UtilMaxSettings.exe"; return GetFileAttributesW(u.c_str()) != INVALID_FILE_ATTRIBUTES ? u : L"";
+}
+static bool PartOfUtilMax() { wchar_t b[1024]; GetModuleFileNameW(nullptr, b, 1024); return GetFileAttributesW((DirOf(b) + L"\\UtilMax.exe").c_str()) != INVALID_FILE_ATTRIBUTES; }
+static const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+static bool StartsWithWindows() { return !RegStr(HKEY_CURRENT_USER, kRunKey, L"DockIt").empty(); }
+static void Reveal(Dock& d, double secs);
+
+// The right-click menu: the pin's own part, then DockIt's settings. From the tray icon (d null) it is the settings only.
+static void Menu(Dock* d, int i) {
+    enum { OPEN = 1, FRESH, WHERE, NAME, ICON, PLAIN, GONE, ADD, SEP, APPS, UNDO, LOCK, LABELS, DOTS, SHADOW, QUIT, SHOW, WINDOW, PUSH, HOTKEY, PUFF, BOOT, NOTRAY,
+        EDGE = 100, ALIGN = 110, HIDE = 120, SIZE = 130, THEME = 140, HOVER = 150, LAUNCH = 160, SCREENS = 170, OFFSET = 180, GAP = 190, OPAC = 300, MAG = 310, WINS = 1000 };
+    static const int sizes[] = {24, 32, 40, 48, 56, 64, 80}, offs[] = {0, 4, 8, 12, 16, 24, 32}, gaps[] = {2, 4, 8, 12, 16}, ops[] = {50, 70, 80, 92, 100}, mags[] = {130, 160, 200, 250};
+    wstring win = d ? L"" : SettingsWindow();
     HMENU m = CreatePopupMenu(), s = m; PinP p = i >= 0 ? gPins[i] : nullptr; auto chk = [](int v) { return UINT(MF_STRING | (v ? MF_CHECKED : 0)); };
     if (p) {
         if (!p->Sep()) {
@@ -347,22 +374,43 @@ static void Menu(Dock& d, int i) {
         AppendMenuW(m, UINT(MF_STRING | (gCfg.locked ? MF_GRAYED : 0)), GONE, p->Sep() ? L"Remove divider" : L"Unpin from DockIt"); AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         s = CreatePopupMenu(); AppendMenuW(m, MF_POPUP, (UINT_PTR)s, L"DockIt");
     }
+    if (!d) { AppendMenuW(s, MF_STRING, SHOW, L"Show the dock"); if (!win.empty()) AppendMenuW(s, MF_STRING, WINDOW, L"Settings window..."); AppendMenuW(s, MF_SEPARATOR, 0, nullptr); }
     if (gGone) AppendMenuW(s, MF_STRING, UNDO, (L"Put back " + gGone->name).c_str());
     AppendMenuW(s, MF_STRING, ADD, L"Pin a program or file..."); AppendMenuW(s, MF_STRING, APPS, L"Show all apps (drag them here)"); AppendMenuW(s, MF_STRING, SEP, L"Add a divider here"); AppendMenuW(s, MF_SEPARATOR, 0, nullptr);
     Pick(s, L"Position", EDGE, gCfg.edge, {L"Bottom", L"Top", L"Left", L"Right"}); Pick(s, L"Align", ALIGN, gCfg.align, {L"Start", L"Centre", L"End"});
-    Pick(s, L"Hide", HIDE, gCfg.hide, {L"When a window covers it", L"Always, until I push the edge", L"Never", L"Never, and windows stop above it"}); Pick(s, L"Show on", SCREENS, gCfg.screens, {L"Every screen", L"Main screen only"});
-    HMENU z = CreatePopupMenu(); for (int k = 0; k < 7; k++) AppendMenuW(z, chk(gCfg.icon == sizes[k]), SIZE + k, (std::to_wstring(sizes[k]) + L" px").c_str());
-    AppendMenuW(s, MF_POPUP, (UINT_PTR)z, L"Icon size");
-    Pick(s, L"Theme", THEME, gCfg.theme, {L"Night", L"Light", L"Clear", L"Pulse", L"Accent colour"}); Pick(s, L"When I point at an app", HOVER, gCfg.hover, {L"Nothing", L"Magnify", L"Bounce", L"Glow"}); Pick(s, L"When I open an app", LAUNCH, gCfg.launch, {L"Nothing", L"Bounce", L"Ripple"});
-    AppendMenuW(s, chk(gCfg.labels), LABELS, L"Show names"); AppendMenuW(s, chk(gCfg.dots), DOTS, L"Dot under open apps"); AppendMenuW(s, chk(gCfg.shadows), SHADOW, L"Icon shadows"); AppendMenuW(s, chk(gCfg.locked), LOCK, L"Lock the pins");
-    AppendMenuW(s, MF_SEPARATOR, 0, nullptr); AppendMenuW(s, MF_STRING, QUIT, L"Turn off DockIt");
+    Pick(s, L"Position", EDGE, gCfg.edge, {L"Bottom", L"Top", L"Left", L"Right"}); Pick(s, L"Align", ALIGN, gCfg.align, {L"Start", L"Centre", L"End"});
+    Pick(s, L"Show on", SCREENS, gCfg.screens, {L"Every screen", L"Main screen only"}); PickNum(s, L"Distance from the edge", OFFSET, gCfg.offset, offs, 7, L" px");
+    AppendMenuW(s, MF_SEPARATOR, 0, nullptr);
+    Pick(s, L"Hide", HIDE, gCfg.hide, {L"When a window covers it", L"Always: push the edge to show it", L"Never", L"Never, and windows stop above it"});
+    AppendMenuW(s, chk(gCfg.push), PUSH, L"Push the edge to show it"); AppendMenuW(s, chk(gCfg.hotkey), HOTKEY, L"Ctrl+Alt+Space shows it");
+    AppendMenuW(s, MF_SEPARATOR, 0, nullptr);
+    PickNum(s, L"Icon size", SIZE, gCfg.icon, sizes, 7, L" px"); PickNum(s, L"Space between icons", GAP, gCfg.gap, gaps, 5, L" px");
+    Pick(s, L"Theme", THEME, gCfg.theme, {L"Night", L"Light", L"Clear", L"Pulse", L"Accent colour"}); PickNum(s, L"How solid the bar is", OPAC, gCfg.opacity, ops, 5, L" %");
+    Pick(s, L"When I point at an app", HOVER, gCfg.hover, {L"Nothing", L"Magnify", L"Bounce", L"Glow"}); PickNum(s, L"Magnified size", MAG, gCfg.mag, mags, 4, L" %");
+    Pick(s, L"When I open an app", LAUNCH, gCfg.launch, {L"Nothing", L"Bounce", L"Ripple"});
+    AppendMenuW(s, chk(gCfg.labels), LABELS, L"Show names"); AppendMenuW(s, chk(gCfg.dots), DOTS, L"Dot under open apps"); AppendMenuW(s, chk(gCfg.shadows), SHADOW, L"Icon shadows");
+    AppendMenuW(s, chk(gCfg.puff), PUFF, L"Puff when I unpin"); AppendMenuW(s, chk(gCfg.locked), LOCK, L"Lock the pins");
+    AppendMenuW(s, MF_SEPARATOR, 0, nullptr);
+    if (!PartOfUtilMax()) AppendMenuW(s, chk(StartsWithWindows()), BOOT, L"Start with Windows");   // (with UtilMax, UtilMax starts it)
+    if (!d) AppendMenuW(s, MF_STRING, NOTRAY, L"Hide this icon (right-click the dock for these)");
+    AppendMenuW(s, MF_STRING, QUIT, L"Turn off DockIt");
     POINT pt; GetCursorPos(&pt); gMenu = true; SetTimer(gCtl, T_FRAME, 15, nullptr); SetForegroundWindow(gCtl);   // (the menu has its own message loop: the timer keeps us drawing)
-    int c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | (gCfg.edge == E_BOTTOM ? TPM_BOTTOMALIGN : TPM_TOPALIGN), pt.x, pt.y, 0, gCtl, nullptr); PostMessageW(gCtl, WM_NULL, 0, 0); DestroyMenu(m);
+    int c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | (!d ? 0 : gCfg.edge == E_BOTTOM ? TPM_BOTTOMALIGN : TPM_TOPALIGN), pt.x, pt.y, 0, gCtl, nullptr); PostMessageW(gCtl, WM_NULL, 0, 0); DestroyMenu(m);
     int at = i >= 0 ? i : (int)gPins.size(); if (p) { auto f = std::find(gPins.begin(), gPins.end(), p); if (f == gPins.end()) c = 0; else i = at = int(f - gPins.begin()); }
     switch (c) {
     case 0: break;
-    case OPEN: Click(d, i, false); break;
-    case FRESH: Click(d, i, true); break;
+    case OPEN: Click(*d, i, false); break;
+    case FRESH: Click(*d, i, true); break;
+    case SHOW: for (auto& x : gDocks) Reveal(*x, 3); break;
+    case WINDOW: ShellExecuteW(nullptr, nullptr, win.c_str(), L"--page 1", nullptr, SW_SHOWNORMAL); break;
+    case PUSH: SetCfg(&Cfg::push, !gCfg.push); break;
+    case HOTKEY: SetCfg(&Cfg::hotkey, !gCfg.hotkey); break;
+    case PUFF: SetCfg(&Cfg::puff, !gCfg.puff); break;
+    case NOTRAY: SetCfg(&Cfg::tray, 0); break;
+    case BOOT: {
+        wchar_t b[1024]; GetModuleFileNameW(nullptr, b, 1024); wstring v = wstring(L"\"") + b + L"\"";
+        if (StartsWithWindows()) RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, L"DockIt"); else RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, L"DockIt", REG_SZ, v.c_str(), DWORD((v.size() + 1) * 2));
+        break; }
     case WHERE: if (PIDLIST_ABSOLUTE id = ILCreateFromPathW(p->target.c_str())) { SHOpenFolderAndSelectItems(id, 0, nullptr, 0); ILFree(id); } break;
     case NAME: { wstring n = p->name; if (Ask(L"Name in the dock", n) && !n.empty()) { p->name = n; for (auto& x : gDocks) x->labelOf.clear(); DirtyAll(); SavePins(); } break; }
     case ICON: { wstring f = PickFile(L"Choose an icon", L"Icons and pictures\0*.ico;*.png;*.jpg;*.jpeg;*.bmp;*.exe\0"); if (!f.empty()) { p->icon = f; p->pic.clear(); PinsChanged(); } break; }
@@ -381,6 +429,10 @@ static void Menu(Dock& d, int i) {
     case QUIT: PostMessageW(gCtl, WM_CLOSE, 0, 0); break;
     default:
         if (c >= WINS) { if (p && c - WINS < (int)p->wins.size()) Activate(p->wins[c - WINS]); }
+        else if (c >= MAG) SetCfg(&Cfg::mag, mags[c - MAG]);
+        else if (c >= OPAC) SetCfg(&Cfg::opacity, ops[c - OPAC]);
+        else if (c >= GAP) SetCfg(&Cfg::gap, gaps[c - GAP]);
+        else if (c >= OFFSET) SetCfg(&Cfg::offset, offs[c - OFFSET]);
         else if (c >= SCREENS) SetCfg(&Cfg::screens, c - SCREENS);
         else if (c >= LAUNCH) SetCfg(&Cfg::launch, c - LAUNCH);
         else if (c >= HOVER) SetCfg(&Cfg::hover, c - HOVER);
@@ -449,7 +501,7 @@ static LRESULT CALLBACK DockProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (i >= 0 && i < (int)gPins.size() && HitPin(*d, p) == i) Click(*d, i, GetKeyState(VK_SHIFT) < 0);
         return 0; }
     case WM_MBUTTONUP: { int i = HitPin(*d, p); if (i >= 0) Click(*d, i, true); return 0; }
-    case WM_RBUTTONUP: if (gDrag >= 0) DragEnd(false); else Menu(*d, HitPin(*d, p)); return 0;
+    case WM_RBUTTONUP: if (gDrag >= 0) DragEnd(false); else Menu(d, HitPin(*d, p)); return 0;
     case WM_CAPTURECHANGED: if ((HWND)l != h) { gPress.pin = -1; DragEnd(false); } return 0;
     }
     return DefWindowProcW(h, m, w, l);
@@ -476,10 +528,6 @@ static UINT DpiOf(HMONITOR m) {
     typedef HRESULT(WINAPI * F)(HMONITOR, int, UINT*, UINT*); static F f = (F)(void*)GetProcAddress(LoadLibraryW(L"shcore.dll"), "GetDpiForMonitor");
     UINT x = 96, y; if (f) f(m, 0, &x, &y);
     return x;
-}
-static RECT EdgeOf(RECT r, int t) {   // the outer t pixels of a screen, on the dock's side
-    switch (gCfg.edge) { case E_BOTTOM: r.top = r.bottom - t; break; case E_TOP: r.bottom = r.top + t; break; case E_LEFT: r.right = r.left + t; break; default: r.left = r.right - t; }
-    return r;
 }
 static void BuildDocks(bool force) {
     struct M { MONITORINFO mi; UINT dpi; }; std::vector<M> ms;
@@ -509,7 +557,17 @@ static void BuildDocks(bool force) {
     LoadIcons(); Scan(); Wake();
 }
 
-static UINT gShellMsg;
+static UINT gShellMsg, gTaskbarMsg;
+static NOTIFYICONDATAW gNid;
+static void Tray(bool on) {   // left or right click: the settings menu
+    if (!gNid.cbSize) {
+        gNid.cbSize = sizeof gNid; gNid.hWnd = gCtl; gNid.uID = 1; gNid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; gNid.uCallbackMessage = WM_APP_TRAY;
+        int n = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()); gNid.hIcon = (HICON)LoadImageW(gInst, MAKEINTRESOURCEW(1), IMAGE_ICON, n, n, 0);
+        if (!gNid.hIcon) gNid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+        wcscpy(gNid.szTip, L"DockIt");
+    }
+    Shell_NotifyIconW(on ? NIM_ADD : NIM_DELETE, &gNid);
+}
 static LRESULT CALLBACK CtlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (gShellMsg && m == gShellMsg) {
         int c = int(w); HWND x = (HWND)l; auto has = [&](const PinP& p) { return std::count(p->wins.begin(), p->wins.end(), x) > 0; };
@@ -519,13 +577,15 @@ static LRESULT CALLBACK CtlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (c != HSHELL_REDRAW && c != HSHELL_FLASH) SetTimer(h, T_SCAN, 100, nullptr);   // (several come at once: look when they stop)
         return 0;
     }
+    if (gTaskbarMsg && m == gTaskbarMsg) { if (gCfg.tray) Tray(true); return 0; }   // Explorer restarted
     switch (m) {
+    case WM_APP_TRAY: if (l == WM_LBUTTONUP || l == WM_RBUTTONUP) Menu(nullptr, -1); return 0;
     case WM_TIMER:
         if (w != T_FRAME && w != T_POLL) KillTimer(h, w);
         if (w == T_SCAN || w == T_POLL) Scan();
         if (w == T_LEAVE) {
             double now = Now(), next = 0; if (gGone && now >= gGoneTill) { gGone = nullptr; DirtyAll(); }
-            Scan(); for (auto& d : gDocks) if (d->hold > now) next = std::max(next, d->hold - now);
+            Scan(); for (auto& d : gDocks) { if (d->hold > now) next = std::max(next, d->hold - now); if (d->want && MouseInBand(*d)) next = std::max(next, .25); }   // (looked at again while it rests there)
             if (next > 0) SetTimer(h, T_LEAVE, UINT(next * 1000) + 40, nullptr);
         }
         if (w == T_EDGE && gPushed) { Dock* d = gPushed; gPushed = nullptr; Reveal(*d, 1.2); }
@@ -540,6 +600,7 @@ static LRESULT CALLBACK CtlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_APP_CFG: {
         Cfg o = gCfg; LoadCfg(); if (!memcmp(&o, &gCfg, sizeof o)) return 0;
         if (o.shadows != gCfg.shadows) for (auto& p : gPins) p->pic.clear();
+        if (o.tray != gCfg.tray) Tray(gCfg.tray);
         if (o.hotkey != gCfg.hotkey) { if (gCfg.hotkey) RegisterHotKey(h, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE); else UnregisterHotKey(h, 1); }
         if (o.edge != gCfg.edge || o.hide != gCfg.hide || o.screens != gCfg.screens || gCfg.hide == H_RESERVE) BuildDocks(true); else { Refit(); Scan(); }
         return 0; }
@@ -547,7 +608,7 @@ static LRESULT CALLBACK CtlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_DISPLAYCHANGE: case WM_DPICHANGED: SetTimer(h, T_LAYOUT, 500, nullptr); return 0;
     case WM_SETTINGCHANGE: if (w == SPI_SETWORKAREA) SetTimer(h, T_LAYOUT, 500, nullptr); return 0;
     case WM_CLOSE: DestroyWindow(h); return 0;
-    case WM_DESTROY: DestroyDocks(); PostQuitMessage(0); return 0;
+    case WM_DESTROY: if (gCfg.tray) Tray(false); DestroyDocks(); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, m, w, l);
 }
@@ -568,6 +629,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     gCtl = CreateWindowExW(WS_EX_TOOLWINDOW, L"DockItCtl", L"DockIt", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, hi, nullptr);
     gFx.h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, L"DockItFx", L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, hi, nullptr);
     LoadPins(); BuildDocks(true);
+    gTaskbarMsg = RegisterWindowMessageW(L"TaskbarCreated"); if (gCfg.tray) Tray(true);
     if (RegisterShellHookWindow(gCtl)) gShellMsg = RegisterWindowMessageW(L"SHELLHOOK");
     SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, nullptr, [](HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) { SetTimer(gCtl, T_SCAN, 60, nullptr); }, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     SetCoalescableTimer(gCtl, T_POLL, 2000, nullptr, 1000); if (gCfg.hotkey) RegisterHotKey(gCtl, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE);

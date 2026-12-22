@@ -13,7 +13,7 @@
 static HINSTANCE gInst;
 static HWND gCtl;                       // hidden: timers, shell hook, hotkey, settings
 static bool gQuiet;                     // --render / --selftest: nothing on screen, nothing saved
-enum { WM_APP_CFG = WM_APP + 1, WM_APP_ICONS, WM_APP_SHOW };
+enum { WM_APP_CFG = WM_APP + 1, WM_APP_ICONS, WM_APP_SHOW, WM_APP_TRAY };
 enum { T_SCAN = 1, T_POLL, T_LEAVE, T_FRAME, T_LAYOUT, T_TRIM, T_EDGE };
 
 static wstring Lower(wstring s) { CharLowerBuffW(&s[0], (DWORD)s.size()); return s; }
@@ -25,7 +25,7 @@ static wstring Ext(const wstring& p) { wstring f = FileName(p); size_t i = f.rfi
 static wstring Stem(const wstring& p) { wstring f = FileName(p); size_t i = f.rfind(L'.'); return i == wstring::npos || !i ? f : f.substr(0, i); }
 
 // ================================================================ settings
-struct Cfg { int edge, align, hide, icon, gap, offset, opacity, theme, hover, mag, launch, puff, labels, shadows, dots, locked, screens, hotkey, push; } gCfg;
+struct Cfg { int edge, align, hide, icon, gap, offset, opacity, theme, hover, mag, launch, puff, labels, shadows, dots, locked, screens, hotkey, push, tray; } gCfg;
 enum { E_BOTTOM, E_TOP, E_LEFT, E_RIGHT };
 enum { H_DODGE, H_AUTO, H_TOP, H_RESERVE };
 enum { HV_NONE, HV_MAGNIFY, HV_BOUNCE, HV_GLOW };
@@ -51,6 +51,7 @@ static const struct { const wchar_t* name; int Cfg::*f; int def, lo, hi; } kCfg[
     {L"Screens", &Cfg::screens, 0, 0, 1},         // every screen, main screen only
     {L"Hotkey", &Cfg::hotkey, 1, 0, 1},           // Ctrl+Alt+Space shows the dock
     {L"EdgePush", &Cfg::push, 1, 0, 1},           // push the mouse against the edge to show it
+    {L"Tray", &Cfg::tray, 1, 0, 1},               // an icon in the system tray, for the settings
 };
 static void LoadCfg() {
     for (auto& c : kCfg) {

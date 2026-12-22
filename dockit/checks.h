@@ -104,6 +104,10 @@ static int SelfTest() {
     ok("letting go pins it there", gPins.size() == 4 && Lower(gPins[1]->target) == Lower(wdir + L"\\explorer.exe") && k.dropAt == -1);
     cells = Layout(k); o = Dragged(txt); e = all; t->DragEnter(o, 0, at(cells[0].u), &e); bool on = k.dropOn == 0 && k.dropAt == -1; e = all; t->DragOver(0, at((cells[0].u + cells[1].u) / 2), &e); bool between = k.dropOn == -1 && k.dropAt == 1;
     ok("a document on an icon opens with it, between icons pins it", on && between); gCfg.locked = 1; e = all; t->DragOver(0, at((cells[0].u + cells[1].u) / 2), &e); ok("a locked dock takes nothing", e == DROPEFFECT_NONE && k.dropAt == -1); gCfg.locked = 0; t->DragLeave(); o->Release();
+    // auto-hide: a dock that is up stays up while the mouse rests between it and the screen edge
+    ok("the strip along the edge keeps it up", InBand(k, {960, 1079}) && InBand(k, {5, 1079}) && !InBand(k, {960, 1060}) && !InBand(k, {960, 200}));
+    gCfg.hide = H_AUTO; k.want = false; k.over = false; k.hold = 0; Evaluate(k); bool down = !k.want; k.hold = Now() + 5; Evaluate(k); bool up = k.want; k.hold = 0; k.want = false; Evaluate(k);
+    ok("auto-hide: down until asked for, then up", down && up && !k.want); gCfg.hide = H_DODGE;
     Remove(1); bool gone = gPins.size() == 3 && gGone; Undo(); ok("unpin and undo", gone && gPins.size() == 4 && Lower(gPins[1]->target) == Lower(wdir + L"\\explorer.exe") && !gGone);
     t->Release(); gDocks.clear(); DeleteFileW(lnk.c_str()); DeleteFileW(txt.c_str());
     printf("%s\n", bad ? "SOME FAILED" : "all passed"); return bad;

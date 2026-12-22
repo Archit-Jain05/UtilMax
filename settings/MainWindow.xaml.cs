@@ -212,9 +212,10 @@ public partial class MainWindow : Window
         Choose(DockKey, "Screens", 0, "Show on", "The same pins everywhere; icons shrink to fit a smaller screen", "Every screen", "Main screen only");
         Slide(DockKey, "Offset", 8, 0, 64, 2, " px", "Distance from the edge");
         Section("When it hides");
-        Choose(DockKey, "Hide", 0, "Hide", "It never shows over a full-screen game or video", "When a window covers it", "Always, until I ask for it", "Never", "Never, and windows stop above it");
+        Choose(DockKey, "Hide", 0, "Hide", "It never shows over a full-screen game or video", "When a window covers it", "Always: push the edge to show it", "Never", "Never, and windows stop above it");
         Toggle(DockKey, "EdgePush", 1, "Push the edge to show it", "Move the mouse against the screen edge");
         Toggle(DockKey, "Hotkey", 1, "Ctrl+Alt+Space shows it");
+        Toggle(DockKey, "Tray", 1, "Icon in the system tray", "Click it for these settings");
         Section("Look");
         Choose(DockKey, "Theme", 0, "Theme", "Pulse matches your desktop widgets", "Night", "Light", "Clear", "Pulse", "Accent colour");
         Slide(DockKey, "IconSize", 40, 20, 96, 2, " px", "Icon size", "Smaller when they wouldn't all fit");
