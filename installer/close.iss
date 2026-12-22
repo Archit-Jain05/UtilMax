@@ -23,7 +23,7 @@ begin
           if Pos(Dir, Lowercase(Path)) = 1 then
             if Pass = 1 then
               Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /PID ' + IntToStr(Proc.ProcessId), '', SW_HIDE, ewWaitUntilTerminated, Code)
-            else if Lowercase(Name) <> 'utilmaxsettings.exe' then   { (the window has no --quit: it is just ended) }
+            else if (Lowercase(Name) <> 'utilmaxsettings.exe') and (Lowercase(Name) <> 'dockitsettings.exe') then   { (the windows have no --quit: they are just ended) }
               Exec(Path, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
         end;
       end;

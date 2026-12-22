@@ -11,12 +11,12 @@ Small Windows utilities behind one switch each. UtilMax sits in the tray and sta
 | **PocketDesk server** | What the phone's deck connects to. | its own project |
 | **Project tracker** | Reports git status to the projects dashboard. | its own project |
 
-Every one of them also works and is released without UtilMax. `DockIt.exe` and `ColourPicker.exe` are single files that need nothing else. The other four keep their own installers; UtilMax finds them where those put them, and says so when one isn't installed.
+Every one of them also works and is released without UtilMax. `ColourPicker.exe` is a single file that needs nothing else; `DockIt.exe` comes with its settings window in `DockItSettings\`. The other four keep their own installers; UtilMax finds them where those put them, and says so when one isn't installed.
 
 ## Install
 
 - **UtilMax-Setup-x.y.z.exe**: UtilMax with DockIt and the colour picker. Its window needs Microsoft's .NET 10 Desktop Runtime; setup downloads it only if this PC doesn't have it.
-- **DockIt-Setup-x.y.z.exe**: just the dock. Nothing else needed; its settings are in its right-click menu.
+- **DockIt-Setup-x.y.z.exe**: just the dock, with its settings window. Nothing else needed.
 
 Both install for your account only, without administrator rights, into `%LOCALAPPDATA%\Programs`. Windows may warn that the installer isn't signed: choose **More info**, then **Run anyway**. Uninstalling UtilMax first gives every app back what switching it off changed. Your dock pins stay, in case you install DockIt again.
 
@@ -24,17 +24,17 @@ Both install for your account only, without administrator rights, into `%LOCALAP
 
 Run `UtilMax.exe`. Click the tray icon for the window, right-click it for quick switches. The first run changes nothing: it only notes what is already running.
 
-**DockIt**: drag apps, shortcuts, files, folders or links onto the dock to pin them, along it to reorder, off it to unpin (Undo shows for a few seconds). Dropping a document on an app's icon opens it with that app; with Alt, a picture becomes the icon. Click an open app to bring it forward, click again to put it away; Shift-click or middle-click opens another window. While a window covers the dock, push the mouse against the screen edge or press Ctrl+Alt+Space. The first run takes over the pins of a Nexus dock if there is one, otherwise the taskbar's.
+**DockIt**: drag apps, shortcuts, files, folders or links onto the dock to pin them, along it to reorder, off it to unpin (Undo shows for a few seconds). Dropping a document on an app's icon opens it with that app; with Alt, a picture becomes the icon. Click an open app to bring it forward, click again to put it away; Shift-click or middle-click opens another window. While an app fills the screen, the dock hides; to bring it back, push the mouse against the screen edge or press Ctrl+Alt+Space. Click its tray icon for the settings window (right-click for a quick menu). The first run takes over the pins of a Nexus dock if there is one, otherwise the taskbar's.
 
 **Colour picker**: the wheel zooms, arrow keys move one pixel, Esc cancels. If Win+Shift+C is taken, it is Ctrl+Alt+C.
 
 ## Build
 
-    .\build.ps1                  # out\UtilMax.exe, DockIt.exe, ColourPicker.exe, app\UtilMaxSettings.exe
+    .\build.ps1                  # out\UtilMax.exe, DockIt.exe, ColourPicker.exe, app\UtilMaxSettings.exe, DockItSettings\
     .\build.ps1 dockit           # one part: host, dockit, picker, settings
     .\package.ps1                # dist\: the two installers (installer\*.iss, Inno Setup 6) and zips; the version is in VERSION
 
-Needs TDM-GCC and the .NET 10 SDK. The settings window needs the .NET 10 Desktop Runtime; the other programs need nothing.
+Needs TDM-GCC, the .NET 10 SDK and Flutter. No Visual Studio: DockIt's settings window (`dockit_settings/`, Flutter, for Windows, macOS and Linux) gets its Windows launcher from `dockit_settings/launcher/launcher.cpp`, built with g++ against the engine's C interface, after `flutter assemble` compiles the app. `cd dockit_settings; flutter test` checks its settings match the dock's. The settings window needs the .NET 10 Desktop Runtime; the other programs need nothing.
 
     out\DockIt.exe --selftest ; out\ColourPicker.exe --selftest ; out\UtilMax.exe --selftest
     out\DockIt.exe --render dock.png 1920 1080 700 125      # draw it without showing it; DOCKIT_Theme=1 etc. try a setting

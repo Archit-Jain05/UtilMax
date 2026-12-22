@@ -47,6 +47,7 @@ Name: "desktopicon"; Description: "Put a shortcut on the desktop"; Flags: unchec
 [Files]
 Source: "{#Out}\UtilMax.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Out}\DockIt.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Out}\DockItSettings\*"; DestDir: "{app}\DockItSettings"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Out}\ColourPicker.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Out}\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -83,7 +84,7 @@ end;
 #include "close.iss"
 
 const
-  Ours = 'Name = ''UtilMax.exe'' OR Name = ''DockIt.exe'' OR Name = ''ColourPicker.exe'' OR Name = ''UtilMaxSettings.exe''';
+  Ours = 'Name = ''UtilMax.exe'' OR Name = ''DockIt.exe'' OR Name = ''DockItSettings.exe'' OR Name = ''ColourPicker.exe'' OR Name = ''UtilMaxSettings.exe''';
 
 procedure InitializeWizard();
 begin

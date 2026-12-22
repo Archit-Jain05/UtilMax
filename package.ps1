@@ -20,8 +20,8 @@ $jobs = foreach ($s in 'UtilMax', 'DockIt') {
 }
 $jobs += Start-ThreadJob -ScriptBlock {
     Set-Location $using:PSScriptRoot
-    Compress-Archive -Force -Path out\UtilMax.exe, out\DockIt.exe, out\ColourPicker.exe, out\app, README.md -DestinationPath "dist\UtilMax-$using:v.zip"
-    Compress-Archive -Force -Path out\DockIt.exe -DestinationPath "dist\DockIt-$using:v.zip"
+    Compress-Archive -Force -Path out\UtilMax.exe, out\DockIt.exe, out\DockItSettings, out\ColourPicker.exe, out\app, README.md -DestinationPath "dist\UtilMax-$using:v.zip"
+    Compress-Archive -Force -Path out\DockIt.exe, out\DockItSettings -DestinationPath "dist\DockIt-$using:v.zip"
     Compress-Archive -Force -Path out\ColourPicker.exe -DestinationPath "dist\ColourPicker-$using:v.zip"
 }
 $jobs | Receive-Job -Wait -AutoRemoveJob

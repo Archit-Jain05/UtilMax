@@ -39,6 +39,7 @@ Name: "startup"; Description: "Start DockIt when I sign in"
 
 [Files]
 Source: "..\out\DockIt.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\out\DockItSettings\*"; DestDir: "{app}\DockItSettings"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\DockIt"; Filename: "{app}\DockIt.exe"; Comment: "A dock for your apps on every screen"
@@ -55,11 +56,11 @@ Filename: "{app}\DockIt.exe"; Description: "Start DockIt"; Flags: postinstall no
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  CloseOurs('Name = ''DockIt.exe''');
+  CloseOurs('Name = ''DockIt.exe'' OR Name = ''DockItSettings.exe''');
   Result := '';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if CurUninstallStep = usUninstall then CloseOurs('Name = ''DockIt.exe''');
+  if CurUninstallStep = usUninstall then CloseOurs('Name = ''DockIt.exe'' OR Name = ''DockItSettings.exe''');
 end;
