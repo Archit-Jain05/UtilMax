@@ -67,7 +67,7 @@ static void SetCfg(int Cfg::*f, int v) {   // the watch thread sees the change a
 
 struct Theme { const wchar_t* name; uint32_t top, bottom, border, ink, label; };   // ARGB; the bar's alpha comes from Opacity. One flat colour (top = bottom), like a Mac dock
 static const Theme kThemes[] = {
-    {L"Night", 0xFF2C2C2E, 0xFF2C2C2E, 0x40FFFFFF, 0xFFF1F2F5, 0xF01B1C20},
+    {L"Night", 0xFF000000, 0xFF000000, 0x40FFFFFF, 0xFFF1F2F5, 0xF01B1C20},
     {L"Light", 0xFFF2F2F5, 0xFFF2F2F5, 0x90FFFFFF, 0xFF1D1F24, 0xF4F7F8FA},
     {L"Clear", 0x00000000, 0x00000000, 0x00000000, 0xFFF1F2F5, 0xE61B1C20},
     {L"Pulse", 0xFF000000, 0xFF000000, 0xFF46484E, 0xFFEDEEF0, 0xF4000000},     // like the Pulse widgets' cards
