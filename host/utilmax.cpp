@@ -5,6 +5,7 @@
 //   UtilMax.exe --status         one line per utility: id|name|installed|running|on|version|path
 //   UtilMax.exe --on ID / --off ID     like the switch in the window (waits, prints the result)
 //   UtilMax.exe --quit
+//   UtilMax.exe --release        undo what switching apps off changed in their settings (run by the uninstaller)
 //
 // Every utility is its own program that also works and is released without UtilMax:
 //   dockit, picker               come with UtilMax (beside this exe)
@@ -91,15 +92,17 @@ struct Util {
     std::function<bool(const wstring& exe)> running;
 };
 static bool ByExe(const wstring& exe) { return PidOf(exe) != 0; }
-static bool CloseCtl(const wchar_t* cls, const wstring& exe) { if (HWND h = FindWindowW(cls, nullptr)) PostMessageW(h, WM_CLOSE, 0, 0); return WaitFor([&] { return !PidOf(exe); }, 4000); }
-static const wstring kLw = L"Software\\LiveWall", kLwSaved = wstring(L"Software\\UtilMax\\livewall");
+// DockIt and the colour picker run once per user (a second copy just exits): whichever copy runs, UtilMax's own or one
+// installed by itself, is the one the switch shows and stops.
+static bool CloseCtl(const wchar_t* cls) { if (HWND h = FindWindowW(cls, nullptr)) PostMessageW(h, WM_CLOSE, 0, 0); return WaitFor([&] { return !FindWindowW(cls, nullptr); }, 4000); }
+static const wstring kLw = L"Software\\LiveWall", kLwSaved = L"Software\\UtilMax\\livewall", kPdSaved = L"Software\\UtilMax\\pocketdesk";
 
 static std::vector<Util>& Utils() {
     static std::vector<Util> u = {
         {L"dockit", L"DockIt", {Here() + L"DockIt.exe", Env(L"%LOCALAPPDATA%\\Programs\\DockIt\\DockIt.exe")}, true,
-            [](const wstring& e, bool) { return Start(e); }, [](const wstring& e, bool) { return CloseCtl(L"DockItCtl", e); }, ByExe},
+            [](const wstring& e, bool) { return Start(e); }, [](const wstring&, bool) { return CloseCtl(L"DockItCtl"); }, [](const wstring&) { return FindWindowW(L"DockItCtl", nullptr) != nullptr; }},
         {L"picker", L"Colour picker", {Here() + L"ColourPicker.exe", Env(L"%LOCALAPPDATA%\\Programs\\ColourPicker\\ColourPicker.exe")}, true,
-            [](const wstring& e, bool) { return Start(e); }, [](const wstring& e, bool) { return CloseCtl(L"ColourPickerCtl", e); }, ByExe},
+            [](const wstring& e, bool) { return Start(e); }, [](const wstring&, bool) { return CloseCtl(L"ColourPickerCtl"); }, [](const wstring&) { return FindWindowW(L"ColourPickerCtl", nullptr) != nullptr; }},
         {L"livewall", L"LiveWall", {Env(L"%ProgramFiles%\\LiveWall\\livewall.exe")}, true,
             [](const wstring& e, bool) {   // its own two switches back to what they were, then the app
                 for (auto n : {L"DesktopEnabled", L"LockEnabled"}) { DWORD v; if (GetDw(kLwSaved, n, v)) { SetDw(kLw, n, v); Del(kLwSaved, n); } }
@@ -116,8 +119,10 @@ static std::vector<Util>& Utils() {
         {L"pocketdesk", L"PocketDesk server", {Env(L"%LOCALAPPDATA%\\PocketDesk\\Desk.exe")}, false,   // its own log-on task starts it
             [](const wstring& e, bool ask) {
                 if (RunWait(L"schtasks.exe", L"/Run /TN PocketDesk", false) != 0 && (!ask || RunWait(Here() + L"UtilMax.exe", L"--admin pocketdesk-on", true) != 0)) return false;
-                return WaitFor([&] { return ByExe(e); }, 10000); },
-            [](const wstring& e, bool ask) { return ask && RunWait(Here() + L"UtilMax.exe", L"--admin pocketdesk-off", true) == 0 && WaitFor([&] { return !ByExe(e); }, 8000); }, ByExe},
+                Del(kPdSaved, L"TaskOff"); return WaitFor([&] { return ByExe(e); }, 10000); },
+            [](const wstring& e, bool ask) {
+                if (!ask || RunWait(Here() + L"UtilMax.exe", L"--admin pocketdesk-off", true) != 0) return false;
+                SetDw(kPdSaved, L"TaskOff", 1); return WaitFor([&] { return !ByExe(e); }, 8000); }, ByExe},
         {L"projecto", L"Project tracker", {Env(L"%LOCALAPPDATA%\\Programs\\Projecto\\projects_tracker.exe")}, true,
             [](const wstring& e, bool) { UnparkRun(L"projecto", L"ProjectsTracker"); return Start(e, L"--hidden"); },
             [](const wstring& e, bool) {   // closing its window only hides it, so it's ended; it only reads the projects, and saves its settings as they change
@@ -139,7 +144,19 @@ static int Admin(const wstring& what) {
     auto t = [](const wchar_t* a) { return RunWait(L"schtasks.exe", a, false); };
     if (what == L"pocketdesk-off") { t(L"/End /TN PocketDesk"); return t(L"/Change /TN PocketDesk /DISABLE"); }
     if (what == L"pocketdesk-on") { t(L"/Change /TN PocketDesk /ENABLE"); return t(L"/Run /TN PocketDesk"); }
+    if (what == L"pocketdesk-enable") return t(L"/Change /TN PocketDesk /ENABLE");
     return 2;
+}
+
+// --release, run when UtilMax is uninstalled: gives each app back what switching it off through UtilMax took away, so it
+// is set up as it was before (LiveWall's two switches and startup entry, the tracker's startup entry, PocketDesk's
+// log-on task, which needs the permission prompt). Nothing is started now: they start at the next sign-in, as before.
+static int Release() {
+    for (auto n : {L"DesktopEnabled", L"LockEnabled"}) { DWORD v; if (GetDw(kLwSaved, n, v)) { SetDw(kLw, n, v); Del(kLwSaved, n); } }
+    UnparkRun(L"livewall", L"LiveWall"); UnparkRun(L"projecto", L"ProjectsTracker");
+    int bad = 0; DWORD off;
+    if (GetDw(kPdSaved, L"TaskOff", off) && off) { if (RunWait(Here() + L"UtilMax.exe", L"--admin pocketdesk-enable", true) == 0) Del(kPdSaved, L"TaskOff"); else bad = 1; }
+    return bad;
 }
 
 // Makes a utility match its switch. If that didn't work the switch goes back, so it never lies.
@@ -183,8 +200,12 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         Util* u = (Util*)l; gNid.uFlags |= NIF_INFO; gNid.dwInfoFlags = NIIF_WARNING; wcscpy(gNid.szInfoTitle, u->name);
         wcscpy(gNid.szInfo, Exe(*u).empty() ? L"It isn't installed on this PC." : w ? L"It didn't start, so its switch is off again." : L"It is still running, so its switch is on again."); Shell_NotifyIconW(NIM_MODIFY, &gNid); gNid.uFlags &= ~NIF_INFO; return 0; }
     case WM_CLOSE: DestroyWindow(h); return 0;
-    case WM_DESTROY:   // the two that came with UtilMax close with it; the other apps carry on by themselves
-        for (auto c : {L"DockItCtl", L"ColourPickerCtl"}) if (HWND x = FindWindowW(c, nullptr)) PostMessageW(x, WM_CLOSE, 0, 0);
+    case WM_DESTROY:   // the two that came with UtilMax close with it (not a DockIt installed by itself); the other apps carry on
+        for (auto c : {L"DockItCtl", L"ColourPickerCtl"}) if (HWND x = FindWindowW(c, nullptr)) {
+            DWORD pid; GetWindowThreadProcessId(x, &pid); wchar_t b[1024]; DWORD n = 1024; HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+            bool ours = p && QueryFullProcessImageNameW(p, 0, b, &n) && Lower(b).rfind(Lower(Here()), 0) == 0; if (p) CloseHandle(p);
+            if (ours) PostMessageW(x, WM_CLOSE, 0, 0);
+        }
         Shell_NotifyIconW(NIM_DELETE, &gNid); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, m, w, l);
@@ -193,10 +214,14 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 // --selftest: the one thing here that could lose somebody's setting: another app's startup entry, taken out and put back
 static int SelfTest() {
     int bad = 0; auto ok = [&](const wchar_t* n, bool v) { Say(wstring(v ? L"pass  " : L"FAIL  ") + n + L"\n"); if (!v) bad++; }; const wchar_t* n = L"UtilMax self-test"; const wstring v = L"\"C:\\x y\\z.exe\" --hidden", k = wstring(kKey) + L"\\selftest";
+    HKEY was; bool existed = !RegOpenKeyExW(HKEY_CURRENT_USER, kKey, 0, KEY_READ, &was); if (existed) RegCloseKey(was);   // (left as it was found)
     SetStr(kRun, n, v); ParkRun(L"selftest", n); ok(L"switching off takes the startup entry out and keeps it", Str(kRun, n).empty() && Str(k, L"Run") == v);
     ParkRun(L"selftest", n); ok(L"switching off twice doesn't lose it", Str(k, L"Run") == v); UnparkRun(L"selftest", n); ok(L"switching on puts it back exactly", Str(kRun, n) == v && Str(k, L"Run").empty());
     Del(kRun, n); UnparkRun(L"selftest", n); ok(L"nothing kept, nothing added", Str(kRun, n).empty()); RegDeleteTreeW(HKEY_CURRENT_USER, k.c_str());
-    ok(L"finds a running program by its file", PidOf(Here() + L"UtilMax.exe") != 0 && !PidOf(L"C:\\nowhere\\UtilMax.exe")); ok(L"unknown admin jobs are refused", Admin(L"anything else") == 2); return bad;
+    { SetDw(k, L"saved", 7); DWORD v = 0; GetDw(k, L"saved", v); Del(k, L"saved"); ok(L"saved values can be kept and removed", v == 7 && !GetDw(k, L"saved", v)); RegDeleteTreeW(HKEY_CURRENT_USER, k.c_str()); }
+    ok(L"finds a running program by its file", PidOf(Here() + L"UtilMax.exe") != 0 && !PidOf(L"C:\\nowhere\\UtilMax.exe")); ok(L"unknown admin jobs are refused", Admin(L"anything else") == 2);
+    if (!existed) RegDeleteKeyW(HKEY_CURRENT_USER, kKey);
+    return bad;
 }
 
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
@@ -204,6 +229,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     if (a1 == L"--admin") return Admin(a2);
     if (a1 == L"--status") { for (auto& u : Utils()) { wstring e = Exe(u); bool r = Running(u); Say(wstring(u.id) + L"|" + u.name + L"|" + (e.empty() ? L"0|" : L"1|") + (r ? L"1|" : L"0|") + (Dw(kKey, u.id, r) ? L"1|" : L"0|") + Version(e) + L"|" + e + L"\n"); } return 0; }
     if (a1 == L"--selftest") return SelfTest();
+    if (a1 == L"--release") return Release();
     HWND other = FindWindowW(L"UtilMaxHost", nullptr);
     if (a1 == L"--quit") { if (other) PostMessageW(other, WM_CLOSE, 0, 0); return 0; }
     if (a1 == L"--on" || a1 == L"--off") {
