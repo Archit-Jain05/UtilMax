@@ -415,7 +415,7 @@ static void Paint(Dock& d, Surf& f, double now) {
     }
     // the hovered app's name, or what was just removed
     bool undo = gGone && now < gGoneTill; wstring want = undo ? L"Removed " + gGone->name + L"     Undo" : d.hot >= 0 && gCfg.labels && gDrag < 0 && !gPins[d.hot]->Sep() ? gPins[d.hot]->name : gPins.empty() ? L"Drop apps here to pin them" : L"";
-    if (want != d.labelOf) { d.labelOf = want; d.label = want.empty() ? Img() : Text(want, 13 * d.s, th.ink, int(420 * d.s)); }
+    if (want != d.labelOf) { d.labelOf = want; d.label = want.empty() ? Img() : Text(want, 14.3f * d.s, th.ink, int(420 * d.s), true); }
     d.undo = {};
     if (d.label.w && d.slide > .6f) {
         float px = 11 * d.s, py = 5 * d.s, w = d.label.w + 2 * px, h = d.label.h + 2 * py, x, y;

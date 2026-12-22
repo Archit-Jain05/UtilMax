@@ -146,7 +146,9 @@ static void Disc(Surf& d, float cx, float cy, float r, uint32_t argb, float a, f
     }
 }
 
-static Img Text(const wstring& s, float px, uint32_t argb, int maxw) {
+// heavy: a little thicker than regular, for small labels. The outline is traced as well as filled: a real semibold isn't
+// always there (with Segoe UI swapped for SF Pro, "Segoe UI Semibold" turns out italic).
+static Img Text(const wstring& s, float px, uint32_t argb, int maxw, bool heavy = false) {
     using namespace Gdiplus;
     FontFamily fam(L"Segoe UI"); Font f(&fam, px, FontStyleRegular, UnitPixel); StringFormat sf(StringFormat::GenericTypographic());
     sf.SetFormatFlags(StringFormatFlagsNoWrap); sf.SetTrimming(StringTrimmingEllipsisCharacter);
@@ -154,7 +156,10 @@ static Img Text(const wstring& s, float px, uint32_t argb, int maxw) {
     Img o(std::max(1, (int)std::ceil(b.Width) + 2), std::max(1, (int)std::ceil(b.Height)));
     Bitmap bm(o.w, o.h, o.w * 4, PixelFormat32bppPARGB, (BYTE*)o.px.data()); Graphics g(&bm);
     g.SetTextRenderingHint(TextRenderingHintAntiAlias); SolidBrush br((Color(argb)));
-    g.DrawString(s.c_str(), -1, &f, RectF(0, 0, (REAL)o.w, (REAL)o.h), &sf, &br);
+    if (heavy) {
+        GraphicsPath path; path.AddString(s.c_str(), -1, &fam, FontStyleRegular, px, RectF(0, 0, (REAL)o.w, (REAL)o.h), &sf);
+        Pen pen(Color(argb), px * .05f); pen.SetLineJoin(LineJoinRound); g.SetSmoothingMode(SmoothingModeAntiAlias); g.FillPath(&br, &path); g.DrawPath(&pen, &path);
+    } else g.DrawString(s.c_str(), -1, &f, RectF(0, 0, (REAL)o.w, (REAL)o.h), &sf, &br);
     return o;
 }
 
