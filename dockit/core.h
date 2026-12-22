@@ -34,7 +34,7 @@ static const wchar_t* kKey = L"Software\\DockIt";
 static const struct { const wchar_t* name; int Cfg::*f; int def, lo, hi; } kCfg[] = {
     {L"Edge", &Cfg::edge, E_BOTTOM, 0, 3},        // bottom, top, left, right
     {L"Align", &Cfg::align, 1, 0, 2},             // start, centre, end
-    {L"Hide", &Cfg::hide, H_DODGE, 0, 3},         // when a window covers it, always, never, never + windows stop above it
+    {L"Hide", &Cfg::hide, H_DODGE, 0, 3},         // when an app fills the screen, always, never, never + windows stop above it
     {L"IconSize", &Cfg::icon, 40, 20, 96},        // at 100 % scaling; made smaller when they wouldn't fit
     {L"Gap", &Cfg::gap, 8, 0, 32},
     {L"Offset", &Cfg::offset, 8, 0, 64},          // distance from the screen edge

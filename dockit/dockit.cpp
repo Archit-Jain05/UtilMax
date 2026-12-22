@@ -91,13 +91,18 @@ static void Evaluate(Dock& d) {
 static void Wake() { if (gCtl) PostMessageW(gCtl, WM_NULL, 0, 0); }   // so the main loop draws what changed
 static void DirtyAll() { for (auto& d : gDocks) d->dirty = true; }
 
-static void Scan() {   // which pins have windows, and which docks are covered
+// A window that takes the whole work area (some apps fill it without being "maximized").
+static bool Fills(const RECT& r, const RECT& work) { return r.left <= work.left + 2 && r.top <= work.top + 2 && r.right >= work.right - 2 && r.bottom >= work.bottom - 2; }
+static void Scan() {   // which pins have windows, and which docks an app has filled the screen over
     struct S { std::vector<Win> wins; std::vector<RECT> rects; } st;
     EnumWindows([](HWND h, LPARAM l) -> BOOL {
         if (!IsAppWindow(h)) return TRUE;
         S& s = *(S*)l; s.wins.push_back(Describe(h)); RECT r{};
-        if (!IsIconic(h) && FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof r))) GetWindowRect(h, &r);
-        s.rects.push_back(r); return TRUE; }, (LPARAM)&st);
+        if (IsIconic(h)) return TRUE;
+        if (FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof r))) GetWindowRect(h, &r);
+        MONITORINFO mi{sizeof mi}; GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+        if (IsZoomed(h) || Fills(r, mi.rcWork)) s.rects.push_back(r);   // only those hide the dock: a window that just reaches the edge doesn't
+        return TRUE; }, (LPARAM)&st);
     std::vector<std::vector<HWND>> w(gPins.size());
     for (auto& x : st.wins) {
         int best = 0, at = -1;
@@ -381,7 +386,7 @@ static void Menu(Dock* d, int i) {
     Pick(s, L"Position", EDGE, gCfg.edge, {L"Bottom", L"Top", L"Left", L"Right"}); Pick(s, L"Align", ALIGN, gCfg.align, {L"Start", L"Centre", L"End"});
     Pick(s, L"Show on", SCREENS, gCfg.screens, {L"Every screen", L"Main screen only"}); PickNum(s, L"Distance from the edge", OFFSET, gCfg.offset, offs, 7, L" px");
     AppendMenuW(s, MF_SEPARATOR, 0, nullptr);
-    Pick(s, L"Hide", HIDE, gCfg.hide, {L"When a window covers it", L"Always: push the edge to show it", L"Never", L"Never, and windows stop above it"});
+    Pick(s, L"Hide", HIDE, gCfg.hide, {L"When an app fills the screen", L"Always: push the edge to show it", L"Never", L"Never, and windows stop above it"});
     AppendMenuW(s, chk(gCfg.push), PUSH, L"Push the edge to show it"); AppendMenuW(s, chk(gCfg.hotkey), HOTKEY, L"Ctrl+Alt+Space shows it");
     AppendMenuW(s, MF_SEPARATOR, 0, nullptr);
     PickNum(s, L"Icon size", SIZE, gCfg.icon, sizes, 7, L" px"); PickNum(s, L"Space between icons", GAP, gCfg.gap, gaps, 5, L" px");
