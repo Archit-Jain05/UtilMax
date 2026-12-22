@@ -1,7 +1,7 @@
 // DockIt --render and --selftest. Part of dockit.cpp.
 #pragma once
 
-// --render out.png [W H mouse scale%]: the dock for a W x H screen over a plain shade, the mouse at `mouse` along the edge
+// --render out.png [W H mouse scale% [clear]]: the dock for a W x H screen over a plain shade (none with "clear"), the mouse at `mouse` along the edge
 static int Render(int argc, wchar_t** argv) {
     auto num = [&](int i, int def) { return argc > i ? _wtoi(argv[i]) : def; };
     LoadPins(); Dock d; d.mon = d.area = {0, 0, num(3, 1920), num(4, 1080)}; d.s = num(6, 100) / 100.f; Fit(d); d.slide = 1;
@@ -13,12 +13,19 @@ static int Render(int argc, wchar_t** argv) {
     for (size_t i = 0; i < gPins.size(); i += 5) gPins[i]->wins.push_back(nullptr);   // some as if open
     Img o(d.W, d.H); Surf f{o.w, o.h, o.px.data()}; Paint(d, f, Now()); double t = Now(); for (int i = 0; i < 20; i++) Paint(d, f, Now());
     t = (Now() - t) / 20;
-    for (int y = 0; y < o.h; y++) for (int x = 0; x < o.w; x++) {
+    if (argc <= 7 || wcscmp(argv[7], L"clear")) for (int y = 0; y < o.h; y++) for (int x = 0; x < o.w; x++) {
         float k = (x * .7f + y * 2.f) / (o.w * .7f + o.h * 2.f); uint32_t bg = 0xFF000000 | uint32_t(70 + 110 * k) << 16 | uint32_t(96 + 40 * k) << 8 | uint32_t(150 - 30 * k);
         uint32_t& p = o.px[size_t(y) * o.w + x]; Over(bg, p); p = bg;
     }
     printf("icons %d px, magnified %d px, %d pins, strip %dx%d, %.2f ms to draw\n", d.base, d.maxs, (int)gPins.size(), d.W, d.H, t * 1000);
     return SavePng(o, argv[2]) ? 0 : 1;
+}
+
+// --icons <folder> <px>: each pin's picture as <n>.png, n its line in pins.tsv (dividers have none), for the settings window
+static int Icons(int argc, wchar_t** argv) {
+    if (argc < 4) return 2; wstring dir = argv[2]; int px = std::max(16, std::min(256, _wtoi(argv[3]))); CreateDirectoryW(dir.c_str(), nullptr); LoadPins();
+    for (size_t i = 0; i < gPins.size(); i++) if (!gPins[i]->Sep()) { Img r = Finish(LoadPic(*gPins[i]), px, false); SavePng(r, (dir + L"\\" + std::to_wstring(i) + L".png").c_str()); }
+    return 0;
 }
 
 // What Windows hands over when this file or app is dragged.
@@ -110,6 +117,12 @@ static int SelfTest() {
         Cfg was = gCfg; gCfg.stretch = 1; gCfg.margin = 19; gCfg.edge = E_BOTTOM; Dock w; w.mon = w.area = {0, 0, 1920, 1080}; w.s = 1.25f; Fit(w);
         float from, to; Layout(w, &from, &to); float a0 = from - w.pad + w.gap / 2, a1 = to + w.pad - w.gap / 2; gCfg = was;
         ok("Fill the width: from margin to margin", std::fabs(a0 - 24) < 1 && std::fabs(a1 - 1896) < 1);
+    }
+    {   // a workflow runs its steps in order: a command, then a wait
+        wstring f = TempFile(L"dockit-wf.tsv"), out = TempFile(L"dockit-wf.txt"); DeleteFileW(out.c_str());
+        std::string s = U8(L"run\techo ok> \"" + out + L"\"\nwait\t0.1\n"); HANDLE h = CreateFileW(f.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); DWORD n; WriteFile(h, s.data(), (DWORD)s.size(), &n, nullptr); CloseHandle(h);
+        double t = Now(); RunWorkflow(f); bool ran = GetFileAttributesW(out.c_str()) != INVALID_FILE_ATTRIBUTES, waited = Now() - t >= .09; DeleteFileW(f.c_str()); DeleteFileW(out.c_str());
+        Pin w; w.target = L"workflow:x"; Win any{}; ok("workflow: runs its steps, has no windows", ran && waited && w.Flow() && !Match(w, any));
     }
     // auto-hide: a dock that is up stays up while the mouse rests between it and the screen edge
     ok("the strip along the edge keeps it up", InBand(k, {960, 1079}) && InBand(k, {5, 1079}) && !InBand(k, {960, 1060}) && !InBand(k, {960, 200}));

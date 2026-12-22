@@ -181,6 +181,11 @@ static bool Tick() {
 
 // ================================================================ doing things
 static void Launch(const Pin& p, const wstring& extra = L"") {
+    if (p.Flow()) {   // its steps, on a thread of their own (a step can wait a while)
+        CloseHandle(CreateThread(nullptr, 0, [](LPVOID a) -> DWORD { std::unique_ptr<wstring> f((wstring*)a); CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); RunWorkflow(*f); CoUninitialize(); return 0; },
+            new wstring(WorkflowFile(p.target.substr(9))), 0, nullptr));
+        return;
+    }
     struct J { wstring t, a, d; }; auto j = new J{p.target, p.args, p.dir}; if (!extra.empty()) j->a += (j->a.empty() ? L"" : L" ") + extra;
     AllowSetForegroundWindow(ASFW_ANY);
     CloseHandle(CreateThread(nullptr, 0, [](LPVOID a) -> DWORD {
@@ -605,6 +610,10 @@ static LRESULT CALLBACK CtlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == T_TRIM) SetProcessWorkingSetSize(GetCurrentProcess(), SIZE_T(-1), SIZE_T(-1));
         if (w == T_FRAME) Tick();
         return 0;
+    case WM_APP_PINS: if (gDrag < 0) {   // keep the pictures it already has, so nothing blinks
+        auto old = gPins; LoadPins();
+        for (auto& p : gPins) for (auto& o : old) if (o->target == p->target && o->icon == p->icon && !o->pic.empty()) { p->pic = o->pic; p->tint = o->tint; p->wins = o->wins; break; }
+        for (auto& d : gDocks) d->hot = d->dropOn = d->dropAt = -1; Refit(); Scan(); Wake(); } return 0;
     case WM_APP_ICONS: {
         std::unique_ptr<IconJob> j((IconJob*)l); if (j->gen != gIconGen) return 0;   // a newer job is making these too
         for (size_t i = 0; i < j->pins.size(); i++) { j->pins[i]->pic.swap(j->out[i]); j->pins[i]->tint = j->tint[i]; }
@@ -632,7 +641,13 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     typedef BOOL(WINAPI * SDA)(HANDLE); if (auto f = (SDA)(void*)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext")) f((HANDLE)-4);
     if (a1 == L"--quit") { if (HWND h = FindWindowW(L"DockItCtl", nullptr)) PostMessageW(h, WM_CLOSE, 0, 0); return 0; }
     ULONG_PTR gp; Gdiplus::GdiplusStartupInput gi; Gdiplus::GdiplusStartup(&gp, &gi, nullptr); OleInitialize(nullptr); LoadCfg();
-    if (a1 == L"--render" || a1 == L"--selftest" || a1 == L"--match") { gQuiet = true; int r = a1 == L"--selftest" ? SelfTest() : a1 == L"--match" ? Matches() : argc > 2 ? Render(argc, argv) : 2; fflush(stdout); return r; }
+    if (a1 == L"--render" || a1 == L"--selftest" || a1 == L"--match" || a1 == L"--icons") { gQuiet = true; int r = a1 == L"--selftest" ? SelfTest() : a1 == L"--match" ? Matches() : a1 == L"--icons" ? Icons(argc, argv) : argc > 2 ? Render(argc, argv) : 2; fflush(stdout); return r; }
+    if (a1 == L"--pin") {   // the settings window's "Add app": pinned the way a drop pins it, then the dock is told
+        if (argc < 3) return 2; LoadPins(); IShellItem* it = nullptr; int r = 1;
+        if (SUCCEEDED(SHCreateItemFromParsingName(argv[2], nullptr, IID_IShellItem, (void**)&it))) { if (auto p = PinFromItem(it)) { gPins.push_back(p); SavePins(); r = 0; } it->Release(); }
+        if (HWND h = FindWindowW(L"DockItCtl", nullptr)) PostMessageW(h, WM_APP_PINS, 0, 0); return r;
+    }
+    if (a1 == L"--workflow") { if (argc < 3) return 2; RunWorkflow(WorkflowFile(argv[2])); return 0; }   // "Run now" in the settings window
     CreateMutexW(nullptr, TRUE, L"Local\\DockIt"); if (GetLastError() == ERROR_ALREADY_EXISTS) { if (HWND h = FindWindowW(L"DockItCtl", nullptr)) PostMessageW(h, WM_APP_SHOW, 0, 0); return 0; }
     if (HMODULE ux = LoadLibraryW(L"uxtheme.dll")) { typedef int(WINAPI * SAM)(int); if (auto f = (SAM)(void*)GetProcAddress(ux, MAKEINTRESOURCEA(135))) f(1); }   // menus follow Windows' dark mode
     WNDCLASSW wc{}; wc.hInstance = hi; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(hi, MAKEINTRESOURCEW(1));

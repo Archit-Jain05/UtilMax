@@ -13,7 +13,7 @@
 static HINSTANCE gInst;
 static HWND gCtl;                       // hidden: timers, shell hook, hotkey, settings
 static bool gQuiet;                     // --render / --selftest: nothing on screen, nothing saved
-enum { WM_APP_CFG = WM_APP + 1, WM_APP_ICONS, WM_APP_SHOW, WM_APP_TRAY };
+enum { WM_APP_CFG = WM_APP + 1, WM_APP_ICONS, WM_APP_SHOW, WM_APP_TRAY, WM_APP_PINS };   // WM_APP_PINS: pins.tsv was changed elsewhere (the settings window)
 enum { T_SCAN = 1, T_POLL, T_LEAVE, T_FRAME, T_LAYOUT, T_TRIM, T_EDGE };
 
 static wstring Lower(wstring s) { CharLowerBuffW(&s[0], (DWORD)s.size()); return s; }
@@ -97,6 +97,7 @@ struct Pin {
     std::vector<HWND> wins;
     double hop = -9, launch = -9; int hops = 1; bool alert = false;
     bool Sep() const { return target == L"|"; }
+    bool Flow() const { return target.compare(0, 9, L"workflow:") == 0; }   // a workflow pin: runs steps (see RunWorkflow)
 };
 typedef std::shared_ptr<Pin> PinP;
 static std::vector<PinP> gPins;
@@ -149,6 +150,27 @@ static std::vector<PinP> NexusPins() {
     return v;
 }
 static PinP PinFromItem(IShellItem* it);
+// ---------------------------------------------------------------- workflow pins
+// A pin whose target is "workflow:<id>" runs the steps in %APPDATA%\DockIt\workflows\<id>.tsv, in order, one per line:
+//   open <TAB> app, file, folder or link <TAB> arguments    (doesn't wait for it)
+//   run  <TAB> command line                                 (in a hidden command prompt; waits until it ends)
+//   wait <TAB> seconds
+static wstring WorkflowFile(const wstring& id) { wstring d = DataDir() + L"\\workflows"; CreateDirectoryW(d.c_str(), nullptr); return d + L"\\" + id + L".tsv"; }
+static void RunWorkflow(const wstring& file) {   // on a thread of its own, COM started
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr); if (h == INVALID_HANDLE_VALUE) return;
+    std::string s(GetFileSize(h, nullptr), 0); DWORD n = 0; ReadFile(h, &s[0], (DWORD)s.size(), &n, nullptr); CloseHandle(h);
+    wstring l; for (wchar_t c : U16(s) + L"\n") {
+        if (c != L'\n') { if (c != L'\r') l += c; continue; }
+        std::vector<wstring> f(1); for (wchar_t ch : l) if (ch == L'\t') f.emplace_back(); else f.back() += ch; f.resize(std::max<size_t>(3, f.size())); l.clear();
+        if (f[0] == L"open" && !f[1].empty()) {
+            SHELLEXECUTEINFOW si{}; si.cbSize = sizeof si; si.fMask = SEE_MASK_NOASYNC; si.lpFile = f[1].c_str(); si.lpParameters = f[2].empty() ? nullptr : f[2].c_str(); si.nShow = SW_SHOWNORMAL;
+            AllowSetForegroundWindow(ASFW_ANY); ShellExecuteExW(&si);
+        } else if (f[0] == L"run" && !f[1].empty()) {
+            wstring cmd = L"cmd.exe /d /s /c \"" + f[1] + L"\""; STARTUPINFOW st{}; st.cb = sizeof st; PROCESS_INFORMATION pi{};
+            if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &st, &pi)) { WaitForSingleObject(pi.hProcess, INFINITE); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+        } else if (f[0] == L"wait") Sleep(DWORD(std::max(0.0, std::min(3600.0, _wtof(f[1].c_str()))) * 1000));
+    }
+}
 static void LoadPins() {
     gPins.clear();
     HANDLE h = CreateFileW((DataDir() + L"\\pins.tsv").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -202,6 +224,13 @@ static Img Trim(const Img& s) {
     for (int y = 0; y < h; y++) memcpy(&o.px[size_t(y + oy) * n + ox], &s.px[size_t(y + t) * s.w + l], size_t(w) * 4);
     return o;
 }
+static Img FlowTile() {   // a workflow pin's face until it is given an icon: a bolt on indigo
+    Img o(256, 256); Surf s{o.w, o.h, o.px.data()}; Box(s, 8, 8, 240, 240, 56, 0xFF5E5CE6, 0xFF5E5CE6, 0);
+    using namespace Gdiplus; Bitmap bm(o.w, o.h, o.w * 4, PixelFormat32bppPARGB, (BYTE*)o.px.data()); Graphics g(&bm); g.SetTextRenderingHint(TextRenderingHintAntiAlias);
+    FontFamily fl(L"Segoe Fluent Icons"), md(L"Segoe MDL2 Assets"); Font f(fl.IsAvailable() ? &fl : &md, 128, FontStyleRegular, UnitPixel);
+    StringFormat sf; sf.SetAlignment(StringAlignmentCenter); sf.SetLineAlignment(StringAlignmentCenter); SolidBrush br(Color(255, 255, 255, 255));
+    g.DrawString(L"\uE945", -1, &f, RectF(0, 0, 256, 256), &sf, &br); return o;
+}
 static Img LoadPic(const Pin& p) {
     Img o;
     if (!p.icon.empty()) {
@@ -210,6 +239,7 @@ static Img LoadPic(const Pin& p) {
         wchar_t x[MAX_PATH]; if (ExpandEnvironmentStringsW(f.c_str(), x, MAX_PATH)) f = x;
         wstring e = Ext(f); if (e == L".exe" || e == L".dll" || e == L".ico" || e == L".icl") o = FromExe(f, idx); else o = FromFile(f);
     }
+    if (!o.w && p.Flow()) return FlowTile();
     if (!o.w && Ext(p.target) == L".exe") o = FromExe(p.target, 0);   // (the shell puts icons that only come small in a frame)
     if (!o.w) {
         IShellItemImageFactory* fac = nullptr;
@@ -260,6 +290,7 @@ static wstring ChromeAppId(const wstring& args) {
 }
 // 2: that app for sure, 1: looks like it (a launcher's window), 0: no
 static int Match(const Pin& p, const Win& w) {
+    if (p.Flow()) return 0;   // a workflow has no windows of its own
     wstring t = Lower(p.target);
     if (Starts(t, L"shell:appsfolder\\")) {
         wstring id = t.substr(17); if (id == w.id) return 2;

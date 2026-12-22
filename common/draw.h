@@ -163,7 +163,8 @@ static Img Text(const wstring& s, float px, uint32_t argb, int maxw, bool heavy 
     return o;
 }
 
-static bool SavePng(Img& i, const wchar_t* file) {
-    Gdiplus::Bitmap b(i.w, i.h, i.w * 4, PixelFormat32bppARGB, (BYTE*)i.px.data());
+static bool SavePng(Img& i, const wchar_t* file) {   // (pixels are kept premultiplied; a PNG wants them plain)
+    Img u = i; for (auto& p : u.px) { uint32_t a = p >> 24; if (a && a < 255) p = a << 24 | std::min(255u, (p >> 16 & 255) * 255 / a) << 16 | std::min(255u, (p >> 8 & 255) * 255 / a) << 8 | std::min(255u, (p & 255) * 255 / a); }
+    Gdiplus::Bitmap b(u.w, u.h, u.w * 4, PixelFormat32bppARGB, (BYTE*)u.px.data());
     CLSID png{0x557CF406, 0x1A04, 0x11D3, {0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E}}; return b.Save(file, &png, nullptr) == Gdiplus::Ok;
 }
