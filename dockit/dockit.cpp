@@ -98,6 +98,11 @@ static void DirtyAll() { for (auto& d : gDocks) d->dirty = true; }
 
 // A window that takes the whole work area (some apps fill it without being "maximized").
 static bool Fills(const RECT& r, const RECT& work) { return r.left <= work.left + 2 && r.top <= work.top + 2 && r.right >= work.right - 2 && r.bottom >= work.bottom - 2; }
+// A window snapped into part of the screen that takes its bottom: it reaches the bottom edge and lines up with another
+// edge (halves, thirds, the bottom quarters). A window that only crosses the dock somewhere doesn't count.
+static bool Snapped(const RECT& r, const RECT& work) {
+    return r.bottom >= work.bottom - 2 && r.bottom <= work.bottom + 2 && (r.top <= work.top + 2 || r.left <= work.left + 2 || r.right >= work.right - 2);
+}
 static void Scan() {   // which pins have windows, and which docks an app has filled the screen over
     struct S { std::vector<Win> wins; std::vector<RECT> rects; } st;
     EnumWindows([](HWND h, LPARAM l) -> BOOL {
@@ -106,7 +111,7 @@ static void Scan() {   // which pins have windows, and which docks an app has fi
         if (IsIconic(h)) return TRUE;
         if (FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof r))) GetWindowRect(h, &r);
         MONITORINFO mi{sizeof mi}; GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
-        if (IsZoomed(h) || Fills(r, mi.rcWork)) s.rects.push_back(r);   // only those hide the dock: a window that just reaches the edge doesn't
+        if (IsZoomed(h) || Fills(r, mi.rcWork) || Snapped(r, mi.rcWork)) s.rects.push_back(r);   // only those hide the dock
         return TRUE; }, (LPARAM)&st);
     std::vector<std::vector<HWND>> w(gPins.size());
     for (auto& x : st.wins) {
