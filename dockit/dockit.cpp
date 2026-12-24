@@ -41,7 +41,7 @@ static void Fit(Dock& d) {
     int len = d.Horz() ? d.mon.right - d.mon.left : d.mon.bottom - d.mon.top; (d.Horz() ? d.W : d.H) = len;
     float span = gCfg.stretch ? len - 2 * std::round(gCfg.margin * d.s) : len * .95f;   // how long the bar may be
     for (int k = 0; k < 8; k++) {
-        d.pad = std::max(4.f, d.base * .28f); float room = span - 2 * d.pad, want = RestLen(d);
+        d.pad = std::max(5.f, d.base * .40f); float room = span - 2 * d.pad, want = RestLen(d);
         if (want <= room || (d.base <= 16 && d.gap <= 1)) break;
         float q = room / want; d.base = std::max(16, (int)std::floor(d.base * q)); d.gap = std::max(1.f, d.gap * q);
     }
