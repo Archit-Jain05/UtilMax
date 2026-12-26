@@ -13,6 +13,10 @@
 // given to windows. Windows' snapping still lays windows out in the old area, so a window that lands on a cell of it is
 // moved to the same cell of the full area. Touch the screen edge to bring the bar back.
 //
+// Changing the space windows get (SPI_SETWORKAREA) makes Windows stop every window for about half a second, whoever asks; announcing
+// it to all windows takes seconds more when one is slow to answer. So pinning and unpinning move the windows themselves at once, and
+// the change itself, never announced, waits until nobody has touched the mouse or keyboard for a few seconds.
+//
 // Pinned (double-click empty taskbar space, or --toggle): the bar stays, windows keep their normal space, snapping is left
 // alone. Double-click again to unpin.
 // Settings: HKCU\Software\TaskbarAutohide (DWORDs): HideDelay ms 500, RevealDelay ms 0, SlideMs 220, PeekPx 2,
@@ -64,9 +68,8 @@ static bool InEdgeStrip(const POINT& pt, const RECT& m, Edge e, int px) {
     if (!PtInRect(&m, pt)) return false;
     switch (e) { case Edge::Top: return pt.y < m.top + px; case Edge::Bottom: return pt.y >= m.bottom - px; case Edge::Left: return pt.x < m.left + px; default: return pt.x >= m.right - px; }
 }
-static RECT NormalWorkArea(const RECT& bar, const RECT& m, Edge e) {   // the monitor minus the taskbar
-    RECT r = m;
-    switch (e) { case Edge::Top: r.top = bar.bottom; break; case Edge::Bottom: r.bottom = bar.top; break; case Edge::Left: r.left = bar.right; break; default: r.right = bar.left; }
+static RECT WithEdge(RECT r, const RECT& bar, const RECT& m, Edge e, bool full) {   // r with the taskbar's side at the screen edge (full) or at the bar; other sides are other programs' business (a dock)
+    switch (e) { case Edge::Top: r.top = full ? m.top : bar.bottom; break; case Edge::Bottom: r.bottom = full ? m.bottom : bar.top; break; case Edge::Left: r.left = full ? m.left : bar.right; break; default: r.right = full ? m.right : bar.left; }
     return r;
 }
 // A snapped window's visible frame `vb` sitting exactly on a cell (halves, thirds, quarters) of the old area `stale`
@@ -115,12 +118,12 @@ static void RestoreBar(Bar& bar) {
 }
 
 // Start, Search, the notification area, a taskbar menu or a jump list is open or has focus: the bar stays.
-static bool KeepOpen() {
+static bool KeepOpen(bool overBar) {
     HWND f = GetForegroundWindow(); if (!f) return false;
     wchar_t cls[96] = L""; GetClassNameW(f, cls, 96);
     static const wchar_t* k[] = {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd", L"TopLevelWindowForOverflowXamlIsland", L"NotifyIconOverflowWindow", L"#32768", L"Xaml_WindowedPopupClass",
                                  L"TaskListThumbnailWnd", L"TaskListOverlayWnd", L"Windows.UI.Core.CoreWindow", L"XamlExplorerHostIslandWindow", L"ControlCenterWindow"};
-    for (auto c : k) if (!wcscmp(cls, c)) return true;
+    for (auto c : k) if (!wcscmp(cls, c)) return !wcsncmp(cls, L"Shell_", 6) ? overBar : true;   // (a click leaves the taskbar itself focused: that alone must not hold it open)
     DWORD pid = 0; GetWindowThreadProcessId(f, &pid); bool hit = false;
     if (HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
         wchar_t path[MAX_PATH]; DWORD n = MAX_PATH;
@@ -163,32 +166,60 @@ static DWORD WINAPI HookThread(LPVOID) {
     if (b) UnhookWinEvent(b);
     return 0;
 }
-static void FixSnapped(HWND h, const RECT& stale, const RECT& full) {
-    if (!IsWindow(h) || !IsWindowVisible(h) || IsIconic(h) || IsZoomed(h) || GetAncestor(h, GA_ROOT) != h || (GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) return;
-    wchar_t cls[64] = L""; GetClassNameW(h, cls, 64); if (!wcsncmp(cls, L"Shell_", 6) || !wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW")) return;
-    MONITORINFO mi{sizeof mi}; GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi); if (!EqualRect(&mi.rcMonitor, &full)) return;
-    RECT wr, vb; if (!GetWindowRect(h, &wr) || FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &vb, sizeof vb))) return;
-    RECT nv; if (!MapSnapCell(stale, full, vb, &nv)) return;
-    RECT nw = {nv.left + (wr.left - vb.left), nv.top + (wr.top - vb.top), nv.right + (wr.right - vb.right), nv.bottom + (wr.bottom - vb.bottom)};   // keep the invisible resize borders
-    SetWindowPos(h, nullptr, nw.left, nw.top, nw.right - nw.left, nw.bottom - nw.top, SWP_NOZORDER | SWP_NOACTIVATE);
+// A window resting against the pinned bar's line -> the same window reaching the screen edge. snapped: only one that also
+// touches a side of the screen (some, like Terminal, size themselves in whole characters and miss Windows' halves by a few px).
+static bool Stretch(const RECT& normal, const RECT& full, Edge e, const RECT& vb, bool snapped, RECT* out) {
+    auto at = [](LONG a, LONG b, int tol) { return std::abs((int)(a - b)) <= tol; }; bool flat = e == Edge::Top || e == Edge::Bottom;
+    if (snapped && !(flat ? at(vb.left, full.left, 3) || at(vb.right, full.right, 3) : at(vb.top, full.top, 3) || at(vb.bottom, full.bottom, 3))) return false;
+    *out = vb;
+    switch (e) { case Edge::Top: if (!at(vb.top, normal.top, 3)) return false; out->top = full.top; break; case Edge::Bottom: if (!at(vb.bottom, normal.bottom, 3)) return false; out->bottom = full.bottom; break;
+                 case Edge::Left: if (!at(vb.left, normal.left, 3)) return false; out->left = full.left; break; default: if (!at(vb.right, normal.right, 3)) return false; out->right = full.right; }
+    return !EqualRect(out, &vb);
 }
-// Pinned: a window that reaches behind the bar is pulled out from under it (only that side moves; full-screen windows are left).
-static void ClampOffBar(HWND h, const RECT& bar, Edge e, const RECT& mon) {
-    if (!IsWindow(h) || !IsWindowVisible(h) || IsIconic(h) || IsZoomed(h) || GetAncestor(h, GA_ROOT) != h || (GetWindowLongPtrW(h, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_TOPMOST))) return;
-    wchar_t cls[64] = L""; GetClassNameW(h, cls, 64); if (!wcsncmp(cls, L"Shell_", 6) || !wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW")) return;
-    RECT wr, vb, x; if (!GetWindowRect(h, &wr) || FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &vb, sizeof vb)) || !IntersectRect(&x, &vb, &bar)) return;
-    if (vb.left <= mon.left && vb.top <= mon.top && vb.right >= mon.right && vb.bottom >= mon.bottom) return;   // full screen
-    RECT n = vb; switch (e) { case Edge::Top: n.top = bar.bottom; break; case Edge::Bottom: n.bottom = bar.top; break; case Edge::Left: n.left = bar.right; break; default: n.right = bar.left; }
-    if (n.right - n.left < 200 || n.bottom - n.top < 120) return;
-    SetWindowPos(h, nullptr, wr.left + (n.left - vb.left), wr.top + (n.top - vb.top), (wr.right - wr.left) - (n.left - vb.left) + (n.right - vb.right) , (wr.bottom - wr.top) - (n.top - vb.top) + (n.bottom - vb.bottom), SWP_NOZORDER | SWP_NOACTIVATE);
+struct Area { RECT bar, mon, full, normal; Edge e; };   // full: what windows get while the bar hides; normal: while it is pinned
+static void Move(HWND h, const RECT& r) { SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); }   // (async: a hung window holds nothing up)
+static RECT Outer(const RECT& want, const RECT& wr, const RECT& vb) { return {want.left + wr.left - vb.left, want.top + wr.top - vb.top, want.right + wr.right - vb.right, want.bottom + wr.bottom - vb.bottom}; }   // visible frame -> window, with its invisible borders
+// A maximized window's rect `w` with the taskbar's side at the edge of `area` (it reaches a border's width past it, as it does on the other sides).
+static RECT MaxRect(RECT w, const RECT& area, const RECT& mon, Edge e) {
+    bool side = e == Edge::Left || e == Edge::Right; LONG o = side ? mon.top - w.top : mon.left - w.left; if (o < 0 || o > 32) o = 0;
+    switch (e) { case Edge::Top: w.top = area.top - o; break; case Edge::Bottom: w.bottom = area.bottom + o; break; case Edge::Left: w.left = area.left - o; break; default: w.right = area.right + o; }
+    return w;
 }
-static BOOL CALLBACK QueueOne(HWND h, LPARAM) { WinEvent(nullptr, 0, h, OBJID_WINDOW, 0, 0, 0); return TRUE; }
-static void ProcessSnapFixes(ULONGLONG now, const RECT& stale, const RECT& full) {
+// Puts one window where it belongs. change: the bar was just pinned or unpinned (else the window itself moved).
+static void Settle(HWND h, const Area& a, bool pinned, bool fixSnap, bool change) {
+    LONG_PTR st = GetWindowLongPtrW(h, GWL_STYLE), ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+    if (!(st & WS_VISIBLE) || (st & (WS_MINIMIZE | WS_CHILD)) || !(st & (WS_CAPTION | WS_THICKFRAME)) || (ex & WS_EX_TOOLWINDOW)) return;
+    wchar_t cls[64] = L""; GetClassNameW(h, cls, 64); if (!wcsncmp(cls, L"Shell_", 6) || !wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW")) return;
+    MONITORINFO mi{sizeof mi}; GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi); if (!EqualRect(&mi.rcMonitor, &a.mon)) return;
+    RECT wr, vb, n, x; if (!GetWindowRect(h, &wr) || FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &vb, sizeof vb))) return;
+    if (EqualRect(&wr, &a.mon) && (st & WS_CAPTION) != WS_CAPTION) return;   // full screen
+    if (st & WS_MAXIMIZE) {
+        n = MaxRect(wr, pinned ? a.normal : a.full, a.mon, a.e); if (EqualRect(&n, &wr)) return;
+        static HWND who = nullptr; static int times = 0; static ULONGLONG since = 0; ULONGLONG now = GetTickCount64();   // one that keeps moving back is let be
+        if (who != h || now - since > 5000) { who = h; times = 0; since = now; }
+        if (++times <= 3) Move(h, n);
+        return;
+    }
+    if (!pinned) {
+        if ((fixSnap && MapSnapCell(a.normal, a.full, vb, &n)) || ((change || fixSnap) && (st & WS_THICKFRAME) && Stretch(a.normal, a.full, a.e, vb, !change, &n))) Move(h, Outer(n, wr, vb));
+        return;
+    }
+    if (change && fixSnap && MapSnapCell(a.full, a.normal, vb, &n)) { Move(h, Outer(n, wr, vb)); return; }
+    if ((ex & WS_EX_TOPMOST) || !IntersectRect(&x, &vb, &a.bar)) return;   // behind the pinned bar: pulled out from under it
+    n = WithEdge(vb, a.bar, a.mon, a.e, false);
+    if (!(st & WS_THICKFRAME) || n.right - n.left < 200 || n.bottom - n.top < 120) { n = vb; OffsetRect(&n, a.e == Edge::Left ? a.bar.right - vb.left : a.e == Edge::Right ? a.bar.left - vb.right : 0, a.e == Edge::Top ? a.bar.bottom - vb.top : a.e == Edge::Bottom ? a.bar.top - vb.bottom : 0); }   // can't shrink: moved
+    Move(h, Outer(n, wr, vb));
+}
+struct All { const Area* a; bool pinned, fixSnap; };
+static void SettleAll(const Area& a, bool pinned, bool fixSnap) {
+    All all = {&a, pinned, fixSnap}; EnumWindows([](HWND h, LPARAM l) -> BOOL { const All& q = *(const All*)l; Settle(h, *q.a, q.pinned, q.fixSnap, true); return TRUE; }, (LPARAM)&all);
+}
+static void SettleMoved(ULONGLONG now, const Area& a, bool pinned, bool fixSnap) {
     if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) return;   // a drag is still going on
     std::vector<HWND> ready; EnterCriticalSection(&gPendCs);
     for (auto it = gPending.begin(); it != gPending.end();) { if (now - it->second >= 150) { ready.push_back(it->first); it = gPending.erase(it); } else ++it; }
     LeaveCriticalSection(&gPendCs);
-    for (HWND h : ready) FixSnapped(h, stale, full);
+    for (HWND h : ready) if (IsWindow(h) && GetAncestor(h, GA_ROOT) == h) Settle(h, a, pinned, fixSnap, false);
 }
 
 // ---------------------------------------------------------------- double-click on empty taskbar space
@@ -221,31 +252,27 @@ static void SyncBars(std::vector<Bar>& bars) {
     add(FindWindowW(L"Shell_TrayWnd", nullptr), true);
     for (HWND s = nullptr; (s = FindWindowExW(nullptr, s, L"Shell_SecondaryTrayWnd", nullptr));) add(s, false);
 }
-static BOOL CALLBACK NotifyOne(HWND h, LPARAM) {
-    if (!IsWindowVisible(h) || !IsZoomed(h)) return TRUE;
-    wchar_t cls[64] = L""; GetClassNameW(h, cls, 64); if (!wcsncmp(cls, L"Shell_", 6) || !wcscmp(cls, L"Progman")) return TRUE;
-    DWORD_PTR r; SendMessageTimeoutW(h, WM_SETTINGCHANGE, SPI_SETWORKAREA, 0, SMTO_ABORTIFHUNG, 50, &r); return TRUE;
-}
-// Tells maximized windows to re-fit without a system-wide broadcast (that makes Explorer reset the work area at once).
-static void NotifyMaximized() { EnumWindows(NotifyOne, 0); }
+static HWND gCtl;
+// For Zones: the space windows have now, which Windows itself may only hear about a little later.
+static void Publish(const RECT& r) { SetPropW(gCtl, L"WorkL", (HANDLE)(LONG_PTR)r.left); SetPropW(gCtl, L"WorkT", (HANDLE)(LONG_PTR)r.top); SetPropW(gCtl, L"WorkR", (HANDLE)(LONG_PTR)r.right); SetPropW(gCtl, L"WorkB", (HANDLE)(LONG_PTR)r.bottom); }
+static DWORD IdleMs() { LASTINPUTINFO l{sizeof l}; return GetLastInputInfo(&l) ? GetTickCount() - l.dwTime : 0; }
 
 static DWORD WINAPI Worker(LPVOID) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    std::vector<Bar> bars; ULONGLONG lastMaint = 0, lastReclaim = 0, resetStart = 0; int resets = 0; bool reclaiming = false, havePrimary = false, wasPinned = false;
-    RECT lastNormal{}, primaryMon{}; Edge primaryEdge = Edge::Top; Cfg cfg = Get(); ULONGLONG lastCfg = 0;
+    std::vector<Bar> bars; ULONGLONG lastMaint = 0, lastArea = 0, lastChange = 0, setStart = 0; int sets = 0, wasNormal = -1; bool havePrimary = false; Area area{}; Cfg cfg = Get(); ULONGLONG lastCfg = 0;
     while (!gStop) {
         ULONGLONG now = GetTickCount64();
         if (now - lastCfg >= 1000) { LoadCfg(); lastCfg = now; cfg = Get(); } else cfg = Get();
         if (bars.empty() || now - lastMaint >= 1000) { SyncBars(bars); lastMaint = now; }
         if (bars.empty()) { Sleep(250); continue; }
-        POINT pt; GetCursorPos(&pt); bool lbutton = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0, keep = KeepOpen(), animating = false;
+        POINT pt; GetCursorPos(&pt); bool lbutton = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0, keep = KeepOpen([&] { for (auto& b : bars) if (b.primary && PtInRect(&b.rect, pt)) return true; return false; }()), animating = false;
 
         for (auto& bar : bars) {
             RECT br; if (!GetWindowRect(bar.tray, &br) || IsRectEmpty(&br)) continue;
             MONITORINFO mi{sizeof mi}; if (!GetMonitorInfoW(MonitorFromWindow(bar.tray, MONITOR_DEFAULTTONEAREST), &mi)) continue;
             Edge e = DetectEdge(br, mi.rcMonitor); int size = (e == Edge::Top || e == Edge::Bottom) ? br.bottom - br.top : br.right - br.left, travel = size - cfg.peek; if (travel < 1) continue;
             bar.rect = br; bar.size = size;
-            if (bar.primary) { primaryEdge = e; primaryMon = mi.rcMonitor; havePrimary = true; lastNormal = br; }
+            if (bar.primary) { area.bar = br; area.mon = mi.rcMonitor; area.e = e; havePrimary = true; }
 
             bool inZone = InEdgeStrip(pt, mi.rcMonitor, e, cfg.peek) && !(lbutton && !bar.shown), inBar = bar.shown && PtInRect(&br, pt);
             bool wants = cfg.pinned || inZone || inBar || (keep && bar.primary);
@@ -275,47 +302,37 @@ static DWORD WINAPI Worker(LPVOID) {
             for (auto& bar : bars) if (PtInRect(&bar.rect, d) && bar.p < 0.01 && EmptySpot(d)) { SetPinned(!cfg.pinned); cfg = Get(); break; }
         }
 
-        // once a second: the taskbar's space is the windows' (or handed back while pinned / switched off)
-        if (now - lastReclaim >= 1000 && havePrimary) {
-            lastReclaim = now; RECT wa{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
-            bool want = cfg.reclaim && !cfg.pinned;
-            if (want && resets < 6) {
-                if (!EqualRect(&wa, &primaryMon)) {
-                    if (now - resetStart > 60000) { resetStart = now; resets = 0; }
-                    resets++; RECT full = primaryMon; SystemParametersInfoW(SPI_SETWORKAREA, 0, &full, 0); NotifyMaximized(); reclaiming = true;
-                }
-            } else if (!want && reclaiming) {
-                RECT normal = NormalWorkArea(lastNormal, primaryMon, primaryEdge); SystemParametersInfoW(SPI_SETWORKAREA, 0, &normal, SPIF_SENDCHANGE); reclaiming = false; resets = 0;
+        // the taskbar's space: the windows' while the bar hides, the bar's while it is pinned (see the top of this file)
+        if (havePrimary) {
+            RECT wa{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0); bool normal = cfg.pinned || !cfg.reclaim;
+            area.full = WithEdge(wa, area.bar, area.mon, area.e, true); area.normal = WithEdge(wa, area.bar, area.mon, area.e, false); const RECT& want = normal ? area.normal : area.full;
+            static RECT told{}; if (!EqualRect(&told, &want)) { told = want; Publish(want); }
+            if (wasNormal != (int)normal) { wasNormal = normal; lastChange = now; SettleAll(area, normal, cfg.fixSnap); }
+            else SettleMoved(now, area, normal, cfg.fixSnap);
+            if (!EqualRect(&wa, &want) && now - lastArea >= 1000 && now - lastChange >= 3000 && IdleMs() >= 3000) {
+                lastArea = now; if (now - setStart > 60000) { setStart = now; sets = 0; }
+                if (++sets <= 3) { RECT w = want; SystemParametersInfoW(SPI_SETWORKAREA, 0, &w, 0); SettleAll(area, normal, cfg.fixSnap); }   // (something else may keep changing it: not forever)
             }
         }
-        if (cfg.pinned != wasPinned && havePrimary) { wasPinned = cfg.pinned; if (cfg.pinned) EnumWindows(QueueOne, 0); }   // pinned: look at every window once
-        if (cfg.pinned && havePrimary) {
-            if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
-                std::vector<HWND> ready; EnterCriticalSection(&gPendCs);
-                for (auto it = gPending.begin(); it != gPending.end();) { if (now - it->second >= 150) { ready.push_back(it->first); it = gPending.erase(it); } else ++it; }
-                LeaveCriticalSection(&gPendCs);
-                for (HWND h : ready) ClampOffBar(h, lastNormal, primaryEdge, primaryMon);
-            }
-        } else if (!cfg.pinned) wasPinned = false;
-        if (reclaiming && cfg.fixSnap && !cfg.pinned && havePrimary) ProcessSnapFixes(now, NormalWorkArea(lastNormal, primaryMon, primaryEdge), primaryMon);
         Sleep(animating ? 8 : 25);
     }
     for (auto& b : bars) RestoreBar(b);   // leaving: put everything back
-    if (reclaiming && havePrimary) { RECT normal = NormalWorkArea(lastNormal, primaryMon, primaryEdge); SystemParametersInfoW(SPI_SETWORKAREA, 0, &normal, SPIF_SENDCHANGE); }
+    if (havePrimary) { RECT wa{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0); SettleAll(area, true, cfg.fixSnap); if (!EqualRect(&wa, &area.normal)) { RECT w = area.normal; SystemParametersInfoW(SPI_SETWORKAREA, 0, &w, 0); } }
     if (gUia) gUia->Release();
     CoUninitialize(); return 0;
 }
 
 // ---------------------------------------------------------------- program
+static HANDLE gWork;
 static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_APP_TOGGLE) { SetPinned(!Get().pinned); return 0; }
-    if (m == WM_CLOSE) { DestroyWindow(h); return 0; }
+    if (m == WM_CLOSE) { InterlockedExchange(&gStop, 1); WaitForSingleObject(gWork, 5000); DestroyWindow(h); return 0; }   // the worker puts the taskbar back; only then is this "not running"
     if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
     return DefWindowProcW(h, m, w, l);
 }
 static int SelfTest() {
     int bad = 0; auto ok = [&](const char* n, bool v) { printf("%s  %s\n", v ? "pass" : "FAIL", n); if (!v) bad++; };
-    RECT mon = {0, 0, 1920, 1080}, bar = {0, 0, 1920, 40}, stale = NormalWorkArea(bar, mon, Edge::Top), full = mon, o{};
+    RECT mon = {0, 0, 1920, 1080}, bar = {0, 0, 1920, 40}, stale = WithEdge(mon, bar, mon, Edge::Top, false), full = mon, o{};
     ok("a top bar is found at the top", DetectEdge(bar, mon) == Edge::Top); ok("a bottom bar at the bottom", DetectEdge(RECT{0, 1040, 1920, 1080}, mon) == Edge::Bottom);
     ok("a bar on the left is found", DetectEdge(RECT{0, 0, 60, 1080}, mon) == Edge::Left);
     ok("the old work area starts under the bar", stale.top == 40 && stale.bottom == 1080);
@@ -327,24 +344,33 @@ static int SelfTest() {
     ok("a window that isn't on a cell is left alone", !MapSnapCell(stale, full, RECT{100, 100, 700, 600}, &o));
     ok("the whole old area is not a snap", !MapSnapCell(stale, full, RECT{0, 40, 1920, 1080}, &o));
     ok("a window already on the new cell is left alone", !MapSnapCell(stale, full, RECT{0, 0, 960, 1080}, &o));
-    RECT back = NormalWorkArea(bar, mon, Edge::Top); ok("the space goes back under the bar", back.top == 40);
-    return bad;
+    RECT back = WithEdge(mon, bar, mon, Edge::Top, false); ok("the space goes back under the bar", back.top == 40);
+    RECT dock = {0, 40, 1920, 1000}, d2 = WithEdge(dock, bar, mon, Edge::Top, true); ok("a dock's own space at the bottom is kept", d2.top == 0 && d2.bottom == 1000);
+    RECT mx = MaxRect(RECT{-8, -8, 1928, 1088}, stale, mon, Edge::Top); ok("a maximized window fits under the pinned bar", mx.top == 32 && mx.left == -8 && mx.bottom == 1088);
+    mx = MaxRect(mx, full, mon, Edge::Top); ok("and gets the full height back", mx.top == -8 && mx.bottom == 1088);
+    ok("a pinned bar turns a full-height half into one under the bar", MapSnapCell(full, stale, RECT{0, 0, 960, 1080}, &o) && o.top == 40 && o.bottom == 1080);
+    ok("a Terminal half that misses the middle by 6 px grows too", !MapSnapCell(stale, full, RECT{0, 40, 966, 1080}, &o) && Stretch(stale, full, Edge::Top, RECT{0, 40, 966, 1080}, true, &o) && o.top == 0 && o.right == 966 && o.bottom == 1080);
+    ok("any window under the bar grows when it is unpinned", Stretch(stale, full, Edge::Top, RECT{300, 40, 1000, 500}, false, &o) && o.top == 0 && o.bottom == 500);
+    ok("a free window moved by hand is left alone", !Stretch(stale, full, Edge::Top, RECT{300, 40, 1000, 500}, true, &o) && !Stretch(stale, full, Edge::Top, RECT{0, 200, 700, 900}, false, &o));
+    fflush(stdout); return bad;
 }
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     int argc; wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc); std::wstring a = argc > 1 ? argv[1] : L"";
     InitializeCriticalSection(&gCs); InitializeCriticalSection(&gPendCs);
-    if (a == L"--selftest") { AttachConsole(ATTACH_PARENT_PROCESS); freopen("CONOUT$", "w", stdout); return SelfTest(); }
+    if (a == L"--selftest") { return SelfTest(); }
     HWND other = FindWindowW(L"TaskbarAutohideCtl", nullptr);
-    if (a == L"--quit") { if (other) PostMessageW(other, WM_CLOSE, 0, 0); return 0; }
+    if (a == L"--quit") {   // waits: an installer replaces this file next
+        if (other) { DWORD pid; GetWindowThreadProcessId(other, &pid); HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, pid); PostMessageW(other, WM_CLOSE, 0, 0); if (p) WaitForSingleObject(p, 8000); }
+        return 0; }
     if (a == L"--toggle") { if (other) PostMessageW(other, WM_APP_TOGGLE, 0, 0); return 0; }
     CreateMutexW(nullptr, TRUE, L"Local\\TaskbarAutohide"); if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
     typedef BOOL(WINAPI * SDA)(HANDLE); if (auto f = (SDA)(void*)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext")) f((HANDLE)-4);
     LoadCfg();
     WNDCLASSW wc{}; wc.hInstance = hi; wc.lpfnWndProc = Proc; wc.lpszClassName = L"TaskbarAutohideCtl"; RegisterClassW(&wc);
-    CreateWindowExW(WS_EX_TOOLWINDOW, L"TaskbarAutohideCtl", L"TaskbarAutohide", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, hi, nullptr);
-    HANDLE hook = CreateThread(nullptr, 0, HookThread, nullptr, 0, nullptr), work = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
+    gCtl = CreateWindowExW(WS_EX_TOOLWINDOW, L"TaskbarAutohideCtl", L"TaskbarAutohide", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, hi, nullptr);
+    HANDLE hook = CreateThread(nullptr, 0, HookThread, nullptr, 0, nullptr); gWork = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
     MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
     InterlockedExchange(&gStop, 1); if (gHookThread) PostThreadMessageW(gHookThread, WM_QUIT, 0, 0);
-    WaitForSingleObject(work, 5000); WaitForSingleObject(hook, 2000);   // the worker puts the taskbar back before it ends
+    WaitForSingleObject(gWork, 5000); WaitForSingleObject(hook, 2000);
     return 0;
 }
