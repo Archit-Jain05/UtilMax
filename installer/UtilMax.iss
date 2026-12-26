@@ -1,11 +1,11 @@
 ; UtilMax installer (Inno Setup 6), built by ..\package.ps1 from ..\out:
-;   UtilMax.exe, DockIt.exe, ColourPicker.exe   (need nothing else)
+;   UtilMax.exe, DockIt.exe, ColourPicker.exe, TaskbarAutohide.exe, Zones.exe   (need nothing else)
 ;   app\UtilMaxSettings.exe                    the window; needs the .NET 10 Desktop Runtime, downloaded from Microsoft
 ;                                              here only when this PC doesn't have it
 ; Per user, no administrator rights: %LOCALAPPDATA%\Programs\UtilMax. LiveWall, AudioSplit, PocketDesk and the project
 ; tracker keep their own installers; UtilMax finds them once they are installed.
 ; Uninstalling first gives back anything switching those apps off changed (UtilMax.exe --release). DockIt's pins and
-; the settings of DockIt and the colour picker are kept, for a DockIt installed by itself or a later reinstall.
+; the settings of its utilities are kept, for a DockIt installed by itself or a later reinstall.
 
 #define AppName "UtilMax"
 #ifndef AppVersion
@@ -66,6 +66,8 @@ Root: HKCU; Subkey: "Software\UtilMax"; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\UtilMax.exe"; Description: "Open UtilMax"; Flags: postinstall nowait skipifsilent
+; a silent install has no last page to open it from: it goes straight to the tray
+Filename: "{app}\UtilMax.exe"; Parameters: "--tray"; Flags: nowait; Check: WizardSilent
 
 [UninstallRun]
 Filename: "{app}\UtilMax.exe"; Parameters: "--release"; RunOnceId: "Release"; Flags: runhidden waituntilterminated
