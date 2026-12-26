@@ -261,7 +261,7 @@ public partial class MainWindow : Window
 
     void ZonesPage()
     {
-        Title("Zones", "Win+arrows move the window between your zones, and Ctrl+Alt+1, 2, 3... go straight to one. Windows that touch are grouped by themselves, zones or not: point at the border between two for a bar to resize both, click one and the other comes along. Zones are numbered left to right, then top to bottom.");
+        Title("Zones", "Win+arrows move the window between your zones, and Ctrl+Alt+1, 2, 3... go straight to one. Windows that touch are grouped by themselves, zones or not: point at the border between two for a bar to resize both (or swap them, with the button on its grip), click one and the other comes along. Zones are numbered left to right, then top to bottom.");
         Choose(ZoneKey, "Layout", 0, "Layout", "", "Halves", "Thirds", "Wide centre (25 / 50 / 25)", "Sidebar (30 / 70)", "Four corners", "My own");
         var box = new TextBox { MinWidth = 300, Text = Str(ZoneKey, "Custom", "0,0,50,100;50,0,100,50;50,50,100,100"), ToolTip = "left,top,right,bottom in percent; zones separated by ;" }; AutomationProperties.SetName(box, "My own layout");
         box.LostFocus += (_, _) => Set(ZoneKey, "Custom", box.Text);

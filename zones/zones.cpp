@@ -2,7 +2,7 @@
 //   Ctrl+Alt+1..9      put the window you're in into zone 1..9 of the chosen layout, on the screen it is on
 //   Win+Arrows         move the window between your zones (Windows' own Win+Arrow snapping is switched off while this runs):
 //                      Left/Right/Up/Down go to the next zone that way; with none there, Up maximizes and Down minimizes (or restores a maximized window)
-// Windows that touch are a group, however they got there: point at the border between two and a bar to drag both by appears, with a button that swaps them; clicking one brings
+// Windows that touch are a group, however they got there: point at the border between two and a bar to drag both by appears, its grip, clicked, swaps them; clicking one brings
 // the rest up behind it. While a border is dragged the windows are covered by plain panels with their icons, and take their new size once, at the
 // end: many apps (Settings, Explorer, Terminal) tear or jitter when they are resized at every step. Moving one away takes it out. A window put next to one that was resized fills the space that is left.
 // (Windows' own snap groups can't be joined from outside: it only links windows it placed itself, and those always leave room for a
@@ -146,6 +146,9 @@ static bool Light() { DWORD v = 0, n = 4; RegGetValueW(HKEY_CURRENT_USER, L"Soft
 
 // The cover: the panels, one window over the whole group and cut to the ones that change, so they can't come apart.
 static HWND gCover; static RECT gCoverAt; static HRGN gCoverRgn = nullptr; static int gCoverAlpha = 0; static bool gCoverOn = false; static ULONGLONG gLand = 0, gThere = 0;   // gLand: when the border was let go; gThere: when the windows had their new size
+// Swapping: live pictures of the windows, moved by the compositor, slide over the cover; the windows themselves change places under it.
+static struct { bool on = false; double start = 0; std::vector<HTHUMBNAIL> pic; } gSlide;
+static double NowF() { LARGE_INTEGER f, c; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return c.QuadPart * 1000.0 / f.QuadPart; }   // ms
 static HBITMAP IconOf(HWND h) {   // the app's icon, 64 px, by its id (Store apps share one exe) or its exe
     std::wstring id, exe; wchar_t b[1024]; DWORD pid = 0, n = 1024; GetWindowThreadProcessId(h, &pid);
     typedef HRESULT(WINAPI * GPS)(HWND, REFIID, void**); static GPS gps = (GPS)(void*)GetProcAddress(GetModuleHandleW(L"shell32.dll"), "SHGetPropertyStoreForWindow"); static const PROPERTYKEY app = {{0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}}, 5};
@@ -161,7 +164,7 @@ static void CoverPaint(HDC to) {
     if (!bm || sz.cx != w || sz.cy != h) { HBITMAP b = CreateCompatibleBitmap(to, w, h); if (!b) return; SelectObject(dc, b); if (bm) DeleteObject(bm); bm = b; sz = {w, h}; }
     bool light = Light(); int edge = MulDiv(3, (int)GetDpiForWindow(gCover), 96); auto fill = [&](const RECT& r, int c) { SetDCBrushColor(dc, RGB(c, c, c)); FillRect(dc, &r, (HBRUSH)GetStockObject(DC_BRUSH)); };
     fill({0, 0, w, h}, light ? 225 : 28);
-    for (size_t k = gDrag.in.size(); k--;) {   // (the dragged window, the first, on top)
+    if (!gSlide.on) for (size_t k = gDrag.in.size(); k--;) {   // (the dragged window, the first, on top)
         const Panel& p = gDrag.in[k]; RECT q = gDrag.to[p.i]; OffsetRect(&q, -gCoverAt.left, -gCoverAt.top); InflateRect(&q, -edge, -edge); fill(q, light ? 246 : 44);
         BITMAP b; if (!p.icon || !GetObjectW(p.icon, sizeof b, &b)) continue; HGDIOBJ old = SelectObject(ic, p.icon); int bh = std::abs(b.bmHeight);
         GdiAlphaBlend(dc, (q.left + q.right - b.bmWidth) / 2, (q.top + q.bottom - bh) / 2, b.bmWidth, bh, ic, 0, 0, b.bmWidth, bh, BLENDFUNCTION{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA}); SelectObject(ic, old);
@@ -172,7 +175,7 @@ static LRESULT CALLBACK CoverProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_PAINT) { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); CoverPaint(dc); EndPaint(h, &ps); return 0; }
     return m == WM_ERASEBKGND ? 1 : DefWindowProcW(h, m, w, l);
 }
-static void CoverHide() { gLand = gThere = 0; if (!gCoverOn) return; gCoverOn = false; KillTimer(gCtl, 3); ShowWindow(gCover, SW_HIDE); }
+static void CoverHide() { for (auto t : gSlide.pic) DwmUnregisterThumbnail(t); gSlide.pic.clear(); gSlide.on = false; gLand = gThere = 0; if (!gCoverOn) return; gCoverOn = false; KillTimer(gCtl, 3); ShowWindow(gCover, SW_HIDE); }
 static void CoverShow() {
     if (!gCoverOn) {
         RECT u{}; for (auto& w : gDrag.g) UnionRect(&u, &u, &w.v); gCoverAt = u; gCoverAlpha = 0; SetLayeredWindowAttributes(gCover, 0, 0, LWA_ALPHA);
@@ -208,25 +211,46 @@ static void CoverTick() {   // fades in; after letting go, out again once the wi
     if ((gCoverAlpha -= 40) > 0) SetLayeredWindowAttributes(gCover, 0, (BYTE)gCoverAlpha, LWA_ALPHA); else CoverHide();
 }
 
+static void Pictures(double k) {   // k: how far, 0..1
+    for (size_t i = 0; i < gSlide.pic.size(); i++) {
+        const int w = gDrag.in[i].i; const RECT &a = gDrag.g[w].v, &b = gDrag.to[w]; const LONG dx = (LONG)std::lround((b.left - a.left) * k) - gCoverAt.left, dy = (LONG)std::lround((b.top - a.top) * k) - gCoverAt.top;
+        DWM_THUMBNAIL_PROPERTIES p{}; p.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE; p.fVisible = TRUE; p.rcDestination = {a.left + dx, a.top + dy, a.right + dx, a.bottom + dy}; DwmUpdateThumbnailProperties(gSlide.pic[i], &p);
+    }
+}
+static bool SlideStart() {   // gDrag.g -> gDrag.to; false: no pictures to be had, just move them
+    gSlide.on = true; CoverShow(); for (auto& p : gDrag.in) { HTHUMBNAIL t; if (FAILED(DwmRegisterThumbnail(gCover, gDrag.g[p.i].h, &t))) { CoverHide(); return false; } gSlide.pic.push_back(t); }
+    Pictures(0); DwmFlush(); gCoverAlpha = 255; SetLayeredWindowAttributes(gCover, 0, 255, LWA_ALPHA); DwmFlush();   // the pictures lie where the windows are: nothing changes to the eye
+    for (auto& p : gDrag.in) SetVisible(gDrag.g[p.i].h, gDrag.to[p.i]);
+    gSlide.start = NowF(); return true;
+}
+static void SlideStep() {
+    double t = (NowF() - gSlide.start) / 280; Pictures(t >= 1 ? 1 : t * t * (3 - 2 * t)); if (t < 1) return;
+    bool there = true; for (auto& p : gDrag.in) { RECT v; if (Vis(gDrag.g[p.i].h, &v)) there &= Near(v.left, gDrag.to[p.i].left, 2) && Near(v.top, gDrag.to[p.i].top, 2); }
+    if (there || t > 3) { HWND h = gDrag.g[0].h; DwmFlush(); CoverHide(); Learn(h); }
+}
+
 // The bar: shown while the mouse is on the border between two windows of a group, and while that border is dragged.
 static HWND gBar; static RECT gBarAt; static bool gBarOn = false; static int gBarSide = R; static BYTE gBarAlpha = 0; static HWND gBarOf = nullptr;
 static int Px(int n) { return MulDiv(n, (int)GetDpiForWindow(gBar), 96); }
-static bool gOnSwap = false;   // the mouse is on the swap button
-static const int kSwapAt = 46, kSwapR = 13;   // the button: how far below (or right of) the middle, its radius
-static bool HasSwap() { LONG w = gBarAt.right - gBarAt.left, h = gBarAt.bottom - gBarAt.top; return !gDrag.bar && !gDrag.h && std::max(w, h) >= 2 * Px(kSwapAt + kSwapR + 2); }
-static bool OnSwap(POINT p) { double x = p.x + .5 - (gBarAt.left + gBarAt.right) / 2.0, y = p.y + .5 - (gBarAt.top + gBarAt.bottom) / 2.0; if (gBarSide != R) std::swap(x, y); return HasSwap() && std::hypot(x, y - Px(kSwapAt)) <= Px(kSwapR); }
+static bool gOnSwap = false, gSwapOut = false; static double gSwapA = 0;   // the mouse is on the swap button; at the grip, so the button is wanted; how far it has faded in
+static bool gPress = false;   // the button is held down: let go without moving it swaps, else it is a drag like any other
+static const int kSwapR = 13;   // the button, in the middle of the grip: its radius
+static bool HasSwap() { LONG w = gBarAt.right - gBarAt.left, h = gBarAt.bottom - gBarAt.top; return !(gDrag.bar && gCoverOn) && !gDrag.h && std::max(w, h) >= 4 * Px(kSwapR); }
+static bool OnBar(POINT p, double* a, double* b) { *a = p.x + .5 - (gBarAt.left + gBarAt.right) / 2.0; *b = p.y + .5 - (gBarAt.top + gBarAt.bottom) / 2.0; if (gBarSide != R) std::swap(*a, *b); return PtInRect(&gBarAt, p); }   // a: across the bar, b: along it, from its middle
+static bool OnSwap(POINT p) { double a, b; OnBar(p, &a, &b); return gSwapOut && HasSwap() && std::hypot(a, b) <= Px(kSwapR); }
+static bool AtGrip(POINT p) { double a, b; return OnBar(p, &a, &b) && std::fabs(b) <= Px(30); }
 static void BarPaint() {   // a plain strip with a grip in the middle and the swap button, in Windows' light or dark colours
-    int w = gBarAt.right - gBarAt.left, h = gBarAt.bottom - gBarAt.top; if (w < 1 || h < 1) return; const bool light = Light(), up = w < h, swap = HasSwap();
+    int w = gBarAt.right - gBarAt.left, h = gBarAt.bottom - gBarAt.top; if (w < 1 || h < 1) return; const bool light = Light(), up = w < h, swap = gSwapA > 0 && HasSwap();
     BITMAPINFO bi{}; bi.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32}; DWORD* px = nullptr; HDC dc = CreateCompatibleDC(nullptr); HBITMAP bm = CreateDIBSection(dc, &bi, 0, (void**)&px, nullptr, 0); if (!bm) { DeleteDC(dc); return; }
-    const double one = Px(100) / 100.0, back = light ? 243 : 32, grip = light ? 96 : gDrag.bar ? 255 : 178, knob = light ? (gOnSwap ? 214 : 232) : (gOnSwap ? 84 : 58), sign = light ? 40 : 240, rad = 2 * one, len = (gDrag.bar ? 30 : 22) * one, half = Px(12) / 2.0;
+    const double one = Px(100) / 100.0, back = light ? 243 : 32, grip = light ? 96 : gDrag.bar && gCoverOn ? 255 : 178, knob = light ? (gOnSwap ? 214 : 232) : (gOnSwap ? 84 : 58), sign = light ? 40 : 240, rad = 2 * one, len = (gDrag.bar && gCoverOn ? 30 : 22) * one, half = Px(12) / 2.0;
     static const double seg[6][4] = {{-5.5, -3, 5.5, -3}, {2.5, -6, 5.5, -3}, {2.5, 0, 5.5, -3}, {-5.5, 3, 5.5, 3}, {-2.5, 0, -5.5, 3}, {-2.5, 6, -5.5, 3}};   // two arrows, one each way across the border
     auto in = [](double d) { return std::min(1.0, std::max(0.0, d + .5)); };   // how much of the pixel is inside a shape whose edge is d away
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
         double a = up ? x + .5 - w / 2.0 : y + .5 - h / 2.0, b = up ? y + .5 - h / 2.0 : x + .5 - w / 2.0, cover = in(half - std::fabs(a)), c = back;   // a: across the bar, b: along it
         c += (grip - c) * in(rad - std::hypot(a, std::max(0.0, std::fabs(b) - (len - rad))));
-        if (double v = b - kSwapAt * one; swap && std::fabs(v) < (kSwapR + 1) * one) {
-            double k = in(kSwapR * one - std::hypot(a, v)), d = 1e9; for (auto& q : seg) { double ax = q[0] * one, ay = q[1] * one, dx = q[2] * one - ax, dy = q[3] * one - ay, t = std::min(1.0, std::max(0.0, ((a - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy))); d = std::min(d, std::hypot(a - ax - t * dx, v - ay - t * dy)); }
-            c += (knob - c) * k; c += (sign - c) * in(.75 * one - d); cover = std::max(cover, k);
+        if (const double v = b; swap && std::fabs(v) < (kSwapR + 1) * one) {
+            double k = in(kSwapR * one - std::hypot(a, v)) * gSwapA, d = 1e9; for (auto& q : seg) { double ax = q[0] * one, ay = q[1] * one, dx = q[2] * one - ax, dy = q[3] * one - ay, t = std::min(1.0, std::max(0.0, ((a - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy))); d = std::min(d, std::hypot(a - ax - t * dx, v - ay - t * dy)); }
+            c += (knob - c) * k; c += (sign - c) * in(.75 * one - d) * gSwapA; cover = std::max(cover, k);
         }
         DWORD v = (DWORD)std::lround(c * cover); px[y * w + x] = (DWORD)std::lround(255 * cover) << 24 | v << 16 | v << 8 | v;
     }
@@ -237,12 +261,17 @@ static RECT BarRect(const std::vector<Win>& g, int s, int gap, LONG line) {   //
     LONG c = line + (s >= R ? gap : -gap) / 2, w = Px(28);   // (the strip is 12; the rest, see-through and open to clicks, is for the swap button)
     if (up) { u.left = c - w / 2; u.right = u.left + w; } else { u.top = c - w / 2; u.bottom = u.top + w; } return u;
 }
-static void BarHide() { if (!gBarOn) return; gBarOn = gOnSwap = false; gBarAlpha = 0; ShowWindow(gBar, SW_HIDE); }
+static void BarHide() { if (!gBarOn) return; gBarOn = gOnSwap = gSwapOut = false; gSwapA = 0; gBarAlpha = 0; KillTimer(gCtl, 4); ShowWindow(gBar, SW_HIDE); }
 static void BarShow(const RECT& at, int s) {
     bool same = gBarOn && gBarSide == s && at.right - at.left == gBarAt.right - gBarAt.left && at.bottom - at.top == gBarAt.bottom - gBarAt.top; gBarAt = at; gBarSide = s;
     if (same) SetWindowPos(gBar, nullptr, at.left, at.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); else BarPaint();
     if (!gBarOn) { gBarOn = true; SetWindowPos(gBar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); }
 }
+static void Hover(POINT p) {   // the mouse moved on the bar
+    bool out = AtGrip(p), change = out != gSwapOut; gSwapOut = out; if (change) SetTimer(gCtl, 4, 10, nullptr);
+    if (bool on = OnSwap(p); on != gOnSwap) { gOnSwap = on; BarPaint(); }
+}
+static void SwapFade() { gSwapA = std::min(1.0, std::max(0.0, gSwapA + (gSwapOut ? .2 : -.2))); if (gSwapA <= 0 || gSwapA >= 1) KillTimer(gCtl, 4); if (gBarOn) BarPaint(); }
 // Is p on a border between two windows of a group? Then the group, the left or upper one of the two first.
 static bool Border(POINT p, std::vector<Win>* g, int* side) {
     HWND under = GetAncestor(WindowFromPoint(p), GA_ROOT); int gap = Gap(), reach = Px(4) + gap / 2; bool own = under == gBar;
@@ -258,8 +287,9 @@ static bool Border(POINT p, std::vector<Win>* g, int* side) {
 }
 static void BarPoll() {   // where the mouse is, 25 times a second
     static POINT was; static int still = 0; POINT p; GetCursorPos(&p);
-    if (gDrag.bar || gDrag.h || gLand) return;
+    if (gDrag.bar || gDrag.h || gLand || gSlide.on) return;
     if (gBarOn && gBarAlpha < 240) { gBarAlpha = (BYTE)std::min(240, gBarAlpha + 80); BarPaint(); }
+    if (gBarOn) { Hover(p); if (gSwapOut) { was = p; return; } }   // (the corners beside the button are see-through: not gone from the bar yet)
     if (p.x == was.x && p.y == was.y && (gBarOn || still != 1)) return;
     was = p; std::vector<Win> g; int s; bool on = (gBarOn || !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) && Border(p, &g, &s);
     if (!on && !gBarOn && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {   // at the edge of a window that isn't known to have a neighbour: look
@@ -284,23 +314,26 @@ static void BarDown(POINT p) {
 }
 static void BarMove(POINT p) {
     if (!gDrag.bar) return; int s = gDrag.side, gap = Gap(); LONG line = std::min(gDrag.hi, std::max(gDrag.lo, (LONG)(s == R ? p.x : p.y) - gDrag.grab));
+    const bool first = !gCoverOn; if (first && gPress && std::abs((int)(line - Side(gDrag.g[0].v, s))) < Px(5)) return;   // (a click is never quite still)
     if (line == (gCoverOn ? Side(gDrag.to[0], s) : Side(gDrag.g[0].v, s))) return;
     gDrag.to.clear(); for (auto& w : gDrag.g) gDrag.to.push_back(w.v); Side(gDrag.to[0], s) = line; for (auto& f : Line(gDrag.g, s, gap)) gDrag.to[f.first] = Pulled(gDrag.to[f.first], f.second, line, s, gap);
-    CoverShow(); BarShow(BarRect(gDrag.g, s, gap, line), s); DwmFlush();   // (one step for each frame of the screen, whatever the mouse sends)
+    CoverShow(); BarShow(BarRect(gDrag.g, s, gap, line), s); if (first) BarPaint(); DwmFlush();   // (one step for each frame of the screen, whatever the mouse sends)
 }
-static void BarUp() { if (!gDrag.bar) return; POINT p; GetCursorPos(&p); BarMove(p); gDrag.bar = false; ReleaseCapture(); BarPaint(); Land(); }
+static void Swap();
+static void BarUp(bool let) { if (!gDrag.bar) return; POINT p; GetCursorPos(&p); BarMove(p); gDrag.bar = false; ReleaseCapture(); const bool click = let && gPress && !gCoverOn; gPress = false; if (click) Swap(); else { BarPaint(); Land(); } }   // let: the button was let go (not: another window took the mouse)
 static void Swap() {
-    auto g = Group(gBarOf); if (g.size() < 2) return; auto to = Swapped(g, gBarSide, Gap()); BarHide();
-    for (size_t i = 0; i < g.size(); i++) if (!EqualRect(&to[i], &g[i].v)) { SetVisible(g[i].h, to[i]); SetZone(g[i].h, -1, {}); }
-    SetTimer(gCtl, (UINT_PTR)g[0].h, 300, nullptr);
+    CoverHide(); gDrag.g = Group(gBarOf); gDrag.in.clear(); if (gDrag.g.size() < 2) return; gDrag.to = Swapped(gDrag.g, gBarSide, Gap()); BarHide();
+    for (int i = 0; i < (int)gDrag.g.size(); i++) if (!EqualRect(&gDrag.to[i], &gDrag.g[i].v)) { gDrag.in.push_back({i, nullptr}); SetZone(gDrag.g[i].h, -1, {}); }
+    if (!gDrag.in.empty() && !SlideStart()) for (auto& p : gDrag.in) SetVisible(gDrag.g[p.i].h, gDrag.to[p.i]);
 }
 static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     POINT p; switch (m) {
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_SETCURSOR: GetCursorPos(&p); SetCursor(LoadCursorW(nullptr, OnSwap(p) ? IDC_HAND : gBarSide == R ? IDC_SIZEWE : IDC_SIZENS)); return TRUE;
-    case WM_LBUTTONDOWN: GetCursorPos(&p); if (OnSwap(p)) Swap(); else BarDown(p); return 0;
-    case WM_MOUSEMOVE: GetCursorPos(&p); if (gDrag.bar) BarMove(p); else if (OnSwap(p) != gOnSwap) { gOnSwap = !gOnSwap; BarPaint(); } return 0;
-    case WM_LBUTTONUP: case WM_CAPTURECHANGED: BarUp(); return 0;
+    case WM_LBUTTONDOWN: GetCursorPos(&p); gPress = OnSwap(p); BarDown(p); if (gPress && !gDrag.bar) { gPress = false; Swap(); } return 0;   // (no room to drag: it can still swap)
+    case WM_MOUSEMOVE: GetCursorPos(&p); if (gDrag.bar) BarMove(p); else Hover(p); return 0;
+    case WM_LBUTTONUP: BarUp(true); return 0;
+    case WM_CAPTURECHANGED: BarUp(false); return 0;
     }
     return DefWindowProcW(h, m, w, l);
 }
@@ -415,6 +448,7 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_APP + 2) { IconHere((HWND)w, (HBITMAP)l); return 0; }
     if (m == WM_TIMER && w == 2) { BarPoll(); return 0; }
     if (m == WM_TIMER && w == 3) { CoverTick(); return 0; }
+    if (m == WM_TIMER && w == 4) { SwapFade(); return 0; }
     if (m == WM_TIMER) { KillTimer(h, w); if (IsWindow((HWND)w)) Learn((HWND)w); return 0; }
     if (m == WM_HOTKEY) { Snap((int)w - 1); return 0; }
     if (m == WM_CLOSE) { DestroyWindow(h); return 0; }
@@ -461,8 +495,10 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, WinEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
     for (int i = 1; i <= 9; i++) RegisterHotKey(w, i, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, '0' + i);
     for (MSG m;;) {
-        if (!gDrag.h) { if (GetMessageW(&m, nullptr, 0, 0) <= 0) return 0; TranslateMessage(&m); DispatchMessageW(&m); continue; }
-        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { if (m.message == WM_QUIT) return 0; TranslateMessage(&m); DispatchMessageW(&m); }   // a window's edge is being dragged: everything waiting first (the news that it was let go too), then a step for each frame of the screen
-        DragStep(); if (FAILED(DwmFlush())) Sleep(8);
+        if (!gDrag.h && !gSlide.on) { if (GetMessageW(&m, nullptr, 0, 0) <= 0) return 0; TranslateMessage(&m); DispatchMessageW(&m); continue; }
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { if (m.message == WM_QUIT) return 0; TranslateMessage(&m); DispatchMessageW(&m); }   // a window's edge is being dragged, or two swap: everything waiting first (the news that it was let go too), then a step for each frame of the screen
+        if (gDrag.h) DragStep();
+        if (gSlide.on) SlideStep();
+        if (FAILED(DwmFlush())) Sleep(8);
     }
 }
