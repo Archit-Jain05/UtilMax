@@ -6,16 +6,18 @@ Small Windows utilities behind one switch each. UtilMax sits in the tray and sta
 |---|---|---|
 | **DockIt** | A dock for your apps on every screen. Drop an app on it to pin it. | here, `dockit/` |
 | **Colour picker** | Win+Shift+C, click any pixel, its colour code is copied. | here, `picker/` |
+| **Taskbar auto-hide** | Slides the taskbar out of view at any screen edge and gives its space to your windows. | here, `taskbar/` |
+| **Zones** | Your own snap layouts on Win+arrows, with windows grouped by themselves. | here, `zones/` |
 | **LiveWall** | Live wallpaper for the desktop and the lock screen. | its own project |
 | **AudioSplit** | Plays sound on more than one pair of earphones. | its own project |
 | **PocketDesk server** | What the phone's deck connects to. | its own project |
 | **Project tracker** | Reports git status to the projects dashboard. | its own project |
 
-Every one of them also works and is released without UtilMax. `ColourPicker.exe` is a single file that needs nothing else; `DockIt.exe` comes with its settings window in `DockItSettings\`. The other four keep their own installers; UtilMax finds them where those put them, and says so when one isn't installed.
+Every one of them also works and is released without UtilMax. `ColourPicker.exe`, `TaskbarAutohide.exe` and `Zones.exe` are single files that need nothing else; `DockIt.exe` comes with its settings window in `DockItSettings\`. The other four keep their own installers; UtilMax finds them where those put them, and says so when one isn't installed.
 
 ## Install
 
-- **UtilMax-Setup-x.y.z.exe**: UtilMax with DockIt and the colour picker. Its window needs Microsoft's .NET 10 Desktop Runtime; setup downloads it only if this PC doesn't have it.
+- **UtilMax-Setup-x.y.z.exe**: UtilMax with DockIt, the colour picker, taskbar auto-hide and Zones. Its window needs Microsoft's .NET 10 Desktop Runtime; setup downloads it only if this PC doesn't have it.
 - **DockIt-Setup-x.y.z.exe**: just the dock, with its settings window. Nothing else needed.
 
 Both install for your account only, without administrator rights, into `%LOCALAPPDATA%\Programs`. Windows may warn that the installer isn't signed: choose **More info**, then **Run anyway**. Uninstalling UtilMax first gives every app back what switching it off changed. Your dock pins stay, in case you install DockIt again.
@@ -32,15 +34,19 @@ Run `UtilMax.exe`. Click the tray icon for the window, right-click it for quick 
 
 **Colour picker**: the wheel zooms, arrow keys move one pixel, Esc cancels. If Win+Shift+C is taken, it is Ctrl+Alt+C.
 
+**Taskbar auto-hide**: Windows only hides a taskbar at the bottom; this one works at the top and the sides too. Touch the screen edge to bring the bar back. Double-click empty taskbar space to pin it (it stays, and windows behind it are resized to sit beside it), again to unpin. Windows stops every program for about half a second when the space for windows changes, so that part waits until the mouse and keyboard have been still for three seconds.
+
+**Zones**: pick a layout (halves, thirds, a wide centre, a sidebar, four corners, or your own in percent). Win+arrows then move a window between its zones instead of Windows' own halves, and Ctrl+Alt+1 to 9 go straight to one. With no zone that way, Win+Up maximizes and Win+Down minimizes. Windows in zones are a group: drag the edge between two and the other follows when you let go, and clicking one brings the rest up behind it. Win+Z and dragging to a screen edge are still Windows' own; a window that lands on a zone that way joins the group.
+
 ## Build
 
-    .\build.ps1                  # out\UtilMax.exe, DockIt.exe, ColourPicker.exe, app\UtilMaxSettings.exe, DockItSettings\
-    .\build.ps1 dockit           # one part: host, dockit, picker, settings
+    .\build.ps1                  # out\UtilMax.exe, DockIt.exe, ColourPicker.exe, TaskbarAutohide.exe, Zones.exe, app\UtilMaxSettings.exe, DockItSettings\
+    .\build.ps1 dockit           # one part: host, dockit, picker, taskbar, zones, settings
     .\package.ps1                # dist\: the two installers (installer\*.iss, Inno Setup 6) and zips; the version is in VERSION
 
 Needs TDM-GCC, the .NET 10 SDK and Flutter. No Visual Studio: DockIt's settings window (`dockit_settings/`, Flutter, for Windows, macOS and Linux) gets its Windows launcher from `dockit_settings/launcher/launcher.cpp`, built with g++ against the engine's C interface, after `flutter assemble` compiles the app. `cd dockit_settings; flutter test` checks its settings match the dock's and that pins and workflows round-trip through their files. The settings window needs the .NET 10 Desktop Runtime; the other programs need nothing.
 
-    out\DockIt.exe --selftest ; out\ColourPicker.exe --selftest ; out\UtilMax.exe --selftest
+    out\DockIt.exe --selftest ; out\ColourPicker.exe --selftest ; out\TaskbarAutohide.exe --selftest ; out\Zones.exe --selftest ; out\UtilMax.exe --selftest
     out\DockIt.exe --render dock.png 1920 1080 700 125      # draw it without showing it; DOCKIT_Theme=1 etc. try a setting
     out\DockIt.exe --match                                  # which open window belongs to which pin
     out\UtilMax.exe --status                                # what is installed, running and switched on
@@ -51,4 +57,4 @@ Needs TDM-GCC, the .NET 10 SDK and Flutter. No Visual Studio: DockIt's settings 
 - Switching another app off uses that app's own way out, and keeps what it changes under `HKCU\Software\UtilMax\<id>` to put back later: LiveWall's two settings and its startup entry, the tracker's startup entry. PocketDesk runs from an administrator log-on task, so Windows asks for permission; `UtilMax.exe --admin` does only that.
 - `settings/` the window (WPF). Running only while it is open.
 - `common/draw.h` drawing for DockIt and the colour picker. Everything is drawn only while something moves.
-- Pins: `%APPDATA%\DockIt\pins.tsv`. Settings: `HKCU\Software\DockIt` and `HKCU\Software\ColourPicker`.
+- Pins: `%APPDATA%\DockIt\pins.tsv`. Settings: `HKCU\Software\DockIt`, `HKCU\Software\ColourPicker`, `HKCU\Software\TaskbarAutohide` and `HKCU\Software\Zones`.

@@ -1,5 +1,5 @@
 # Makes the release files in dist\ from out\ (run .\build.ps1 first):
-#   UtilMax-Setup-<v>.exe   UtilMax with DockIt and the colour picker
+#   UtilMax-Setup-<v>.exe   UtilMax with DockIt, the colour picker, taskbar auto-hide and Zones
 #   DockIt-Setup-<v>.exe    the dock by itself
 #   and the same as zips, for anyone who'd rather not install: UtilMax, DockIt, ColourPicker
 # Needs Inno Setup 6 (winget install JRSoftware.InnoSetup).

@@ -1,4 +1,4 @@
-# Builds everything into out\: UtilMax.exe, DockIt.exe, ColourPicker.exe and app\UtilMaxSettings.exe.
+# Builds everything into out\: UtilMax.exe, DockIt.exe, ColourPicker.exe, TaskbarAutohide.exe, Zones.exe and app\UtilMaxSettings.exe.
 #   .\build.ps1            all of it, side by side
 #   .\build.ps1 dockit     one part: host, dockit, picker, taskbar, zones, settings or docksettings (several: dockit,picker)
 # Needs TDM-GCC (g++, windres), the .NET 10 SDK and Flutter (no Visual Studio). Close a program before building it: Windows locks running files.
