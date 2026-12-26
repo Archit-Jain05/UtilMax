@@ -134,12 +134,16 @@ static RECT Pulled(RECT v, int side, LONG line, int s, int gap) {   // `side` of
     LONG to = side == s ? line : line + (s >= R ? gap : -gap), far_ = Side(v, side ^ 2), least = side & 1 ? 120 : 200; Side(v, side) = side >= R ? std::max(to, far_ + least) : std::min(to, far_ - least); return v;
 }
 
-// The two sides of that line change places, every window at the size it has. (ponytail: sides that aren't one block, with other windows
-// beside them, can end up over those.)
-static std::vector<RECT> Swapped(const std::vector<Win>& g, int s, int gap) {
-    std::vector<RECT> to; for (auto& w : g) to.push_back(w.v); RECT a = g[0].v, b{}; auto line = Line(g, s, gap); for (auto& f : line) { RECT& u = f.second == s ? a : b; UnionRect(&u, &u, &g[f.first].v); }
-    if (IsRectEmpty(&b)) return to; const LONG da = Side(b, s) - Side(a, s), db = Side(a, s ^ 2) - Side(b, s ^ 2); auto by = [&](RECT& r, LONG d) { OffsetRect(&r, s & 1 ? 0 : d, s & 1 ? d : 0); };
-    by(to[0], da); for (auto& f : line) by(to[f.first], f.second == s ? da : db); return to;
+// The two sides of that line change windows: each takes the other's place, the places stay as they are. least: the smallest each window can be
+// across the line; one that doesn't fit moves the line just enough. (ponytail: a side that isn't one block can end up over the windows beside it.)
+static std::vector<RECT> Swapped(const std::vector<Win>& g, int s, int gap, const std::vector<LONG>& least) {   // s: R or B
+    std::vector<RECT> to; for (auto& w : g) to.push_back(w.v); RECT a = g[0].v, b{}; auto line = Line(g, s, gap); line.insert(line.begin(), {0, s}); LONG na = 0, nb = 0;   // na, nb: what the windows coming to a, to b need
+    for (auto& f : line) { bool first = f.second == s; RECT& u = first ? a : b; UnionRect(&u, &u, &g[f.first].v); LONG& n = first ? nb : na; if (!least.empty()) n = std::max(n, least[f.first]); }
+    if (IsRectEmpty(&b)) return to; LONG wa = Side(a, s) - Side(a, s ^ 2), wb = Side(b, s) - Side(b, s ^ 2), d = na + nb > wa + wb ? 0 : na > wa ? na - wa : nb > wb ? wb - nb : 0;   // (no room for both: stays)
+    RECT a2 = a, b2 = b; Side(a2, s) += d; Side(b2, s ^ 2) += d;
+    for (auto& f : line) { const RECT &from = f.second == s ? a : b, &in = f.second == s ? b2 : a2; RECT& t = to[f.first];
+        auto x = [&](LONG v) { return in.left + MulDiv(v - from.left, in.right - in.left, from.right - from.left); }; auto y = [&](LONG v) { return in.top + MulDiv(v - from.top, in.bottom - in.top, from.bottom - from.top); }; t = {x(t.left), y(t.top), x(t.right), y(t.bottom)}; }
+    return to;
 }
 
 static void SetZone(HWND h, int zone, RECT at);
@@ -150,8 +154,9 @@ static bool Light() { DWORD v = 0, n = 4; RegGetValueW(HKEY_CURRENT_USER, L"Soft
 
 // The cover: the panels, one window over the whole group and cut to the ones that change, so they can't come apart.
 static HWND gCover; static RECT gCoverAt; static HRGN gCoverRgn = nullptr; static int gCoverAlpha = 0; static bool gCoverOn = false; static ULONGLONG gLand = 0, gThere = 0;   // gLand: when the border was let go; gThere: when the windows had their new size
-// Swapping: live pictures of the windows, moved by the compositor, slide over the cover; the windows themselves change places under it.
-static struct { bool on = false; double start = 0; std::vector<HTHUMBNAIL> pic; } gSlide;
+// Swapping: live pictures of the windows, moved by the compositor, slide over the cover; the windows themselves change places under it. A picture
+// is never stretched: a window that grows does so at the start and is uncovered bit by bit, one that shrinks is covered up and does so at the end.
+static struct { bool on = false, last = false; double start = 0, there = 0; std::vector<HTHUMBNAIL> pic; } gSlide;   // last: the ones that get smaller have been told to; there: when all had their place
 static double NowF() { LARGE_INTEGER f, c; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return c.QuadPart * 1000.0 / f.QuadPart; }   // ms
 static HBITMAP IconOf(HWND h) {   // the app's icon, 64 px, by its id (Store apps share one exe) or its exe
     std::wstring id, exe; wchar_t b[1024]; DWORD pid = 0, n = 1024; GetWindowThreadProcessId(h, &pid);
@@ -216,21 +221,25 @@ static void CoverTick() {   // fades in; after letting go, out again once the wi
 }
 
 static void Pictures(double k) {   // k: how far, 0..1
+    auto mix = [k](LONG a, LONG b) { return (LONG)std::lround(a + (b - a) * k); };
     for (size_t i = 0; i < gSlide.pic.size(); i++) {
-        const int w = gDrag.in[i].i; const RECT &a = gDrag.g[w].v, &b = gDrag.to[w]; const LONG dx = (LONG)std::lround((b.left - a.left) * k) - gCoverAt.left, dy = (LONG)std::lround((b.top - a.top) * k) - gCoverAt.top;
-        DWM_THUMBNAIL_PROPERTIES p{}; p.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE; p.fVisible = TRUE; p.rcDestination = {a.left + dx, a.top + dy, a.right + dx, a.bottom + dy}; DwmUpdateThumbnailProperties(gSlide.pic[i], &p);
+        const int w = gDrag.in[i].i; const RECT &a = gDrag.g[w].v, &b = gDrag.to[w]; SIZE full; if (FAILED(DwmQueryThumbnailSourceSize(gSlide.pic[i], &full))) continue;
+        const LONG x = mix(a.left, b.left) - gCoverAt.left, y = mix(a.top, b.top) - gCoverAt.top, cx = std::min(full.cx, mix(a.right - a.left, b.right - b.left)), cy = std::min(full.cy, mix(a.bottom - a.top, b.bottom - b.top));
+        DWM_THUMBNAIL_PROPERTIES p{}; p.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE; p.fVisible = TRUE; p.rcSource = {0, 0, cx, cy}; p.rcDestination = {x, y, x + cx, y + cy}; DwmUpdateThumbnailProperties(gSlide.pic[i], &p);
     }
 }
+static bool Shrinks(int i) { const RECT &a = gDrag.g[i].v, &b = gDrag.to[i]; return b.right - b.left < a.right - a.left || b.bottom - b.top < a.bottom - a.top; }
 static bool SlideStart() {   // gDrag.g -> gDrag.to; false: no pictures to be had, just move them
-    gSlide.on = true; CoverShow(); for (auto& p : gDrag.in) { HTHUMBNAIL t; if (FAILED(DwmRegisterThumbnail(gCover, gDrag.g[p.i].h, &t))) { CoverHide(); return false; } gSlide.pic.push_back(t); }
+    gSlide.on = true; gSlide.last = false; gSlide.there = 0; CoverShow(); for (auto& p : gDrag.in) { HTHUMBNAIL t; if (FAILED(DwmRegisterThumbnail(gCover, gDrag.g[p.i].h, &t))) { CoverHide(); return false; } gSlide.pic.push_back(t); }
     Pictures(0); DwmFlush(); gCoverAlpha = 255; SetLayeredWindowAttributes(gCover, 0, 255, LWA_ALPHA); DwmFlush();   // the pictures lie where the windows are: nothing changes to the eye
-    for (auto& p : gDrag.in) SetVisible(gDrag.g[p.i].h, gDrag.to[p.i]);
+    for (auto& p : gDrag.in) if (!Shrinks(p.i)) SetVisible(gDrag.g[p.i].h, gDrag.to[p.i]);
     gSlide.start = NowF(); return true;
 }
 static void SlideStep() {
-    double t = (NowF() - gSlide.start) / 280; Pictures(t >= 1 ? 1 : t * t * (3 - 2 * t)); if (t < 1) return;
-    bool there = true; for (auto& p : gDrag.in) { RECT v; if (Vis(gDrag.g[p.i].h, &v)) there &= Near(v.left, gDrag.to[p.i].left, 2) && Near(v.top, gDrag.to[p.i].top, 2); }
-    if (there || t > 3) { HWND h = gDrag.g[0].h; DwmFlush(); CoverHide(); Learn(h); }
+    double now = NowF(), t = (now - gSlide.start) / 280; Pictures(t >= 1 ? 1 : t * t * (3 - 2 * t)); if (t < 1) return;
+    if (!gSlide.last) { gSlide.last = true; for (auto& p : gDrag.in) if (Shrinks(p.i)) SetVisible(gDrag.g[p.i].h, gDrag.to[p.i]); return; }
+    if (!gSlide.there) { bool all = true; for (auto& p : gDrag.in) { RECT v; if (Vis(gDrag.g[p.i].h, &v)) for (int s = 0; s < 4; s++) all &= Near(Side(v, s), Side(gDrag.to[p.i], s), 2); } if (all || t > 3.5) gSlide.there = now; return; }
+    if (now - gSlide.there > 100) { HWND h = gDrag.g[0].h; CoverHide(); Learn(h); }   // (a moment to draw themselves)
 }
 
 // The bar: shown while the mouse is on the border between two windows of a group, and while that border is dragged.
@@ -327,7 +336,7 @@ static void BarMove(POINT p) {
 static void Swap();
 static void BarUp(bool let) { if (!gDrag.bar) return; POINT p; GetCursorPos(&p); BarMove(p); gDrag.bar = false; ReleaseCapture(); const bool click = let && gPress && !gCoverOn; gPress = false; if (click) Swap(); else { BarPaint(); Land(); } }   // let: the button was let go (not: another window took the mouse)
 static void Swap() {
-    CoverHide(); gDrag.g = Group(gBarOf); gDrag.in.clear(); if (gDrag.g.size() < 2) return; gDrag.to = Swapped(gDrag.g, gBarSide, Gap()); BarHide();
+    CoverHide(); gDrag.g = Group(gBarOf); gDrag.in.clear(); if (gDrag.g.size() < 2) return; std::vector<LONG> least; for (auto& w : gDrag.g) { SIZE m = Least(w.h); least.push_back(gBarSide == R ? m.cx : m.cy); } gDrag.to = Swapped(gDrag.g, gBarSide, Gap(), least); BarHide();
     for (int i = 0; i < (int)gDrag.g.size(); i++) if (!EqualRect(&gDrag.to[i], &gDrag.g[i].v)) { gDrag.in.push_back({i, nullptr}); SetZone(gDrag.g[i].h, -1, {}); }
     if (!gDrag.in.empty() && !SlideStart()) for (auto& p : gDrag.in) SetVisible(gDrag.g[p.i].h, gDrag.to[p.i]);
 }
@@ -489,9 +498,10 @@ static int SelfTest() {   // (checks the arithmetic; nothing on the screen is to
     r = Fill({960, 0, 1920, 1080}, wa, {{nullptr, {100, 200, 700, 900}}}, 0); ok("a loose window is ignored", r.left == 960);
     ok("a snapped window picked up (and given its old size back) isn't a resize", PickedUp({960, 0, 1920, 1080}, {1100, 0, 1600, 400}) && PickedUp({0, 0, 960, 1080}, {5, 9, 965, 1089}));
     ok("a dragged edge or corner is", !PickedUp({960, 0, 1920, 1080}, {800, 0, 1920, 1080}) && !PickedUp({960, 0, 1920, 540}, {900, 0, 1920, 600}));
-    std::vector<Win> two = {{nullptr, {0, 0, 700, 1080}}, {nullptr, {700, 0, 1920, 1080}}}; auto w = Swapped(two, R, 0); ok("two windows change places at their own size", w[0].left == 1220 && w[0].right == 1920 && w[1].left == 0 && w[1].right == 1220);
-    std::vector<Win> tri = {{nullptr, {0, 0, 600, 1080}}, {nullptr, {610, 0, 1920, 540}}, {nullptr, {610, 540, 1920, 1080}}}; w = Swapped(tri, R, 10); ok("one with the two beside it, the gap kept", w[0].left == 1320 && w[1].left == 0 && w[2].left == 0 && w[1].right == 1310 && w[2].top == 540);
-    w = Swapped({{nullptr, {0, 0, 960, 300}}, {nullptr, {0, 300, 960, 1080}}}, B, 0); ok("one above the other too", w[0].top == 780 && w[0].bottom == 1080 && w[1].top == 0 && w[1].bottom == 780);
+    std::vector<Win> two = {{nullptr, {0, 0, 700, 1080}}, {nullptr, {700, 0, 1920, 1080}}}; auto w = Swapped(two, R, 0, {}); ok("two windows change places, the places stay", w[0].left == 700 && w[0].right == 1920 && w[1].left == 0 && w[1].right == 700);
+    w = Swapped(two, R, 0, {200, 800}); ok("one that can't be that small gets what it needs", w[1].right == 800 && w[0].left == 800 && w[0].right == 1920); w = Swapped(two, R, 0, {1000, 1000}); ok("no room for both: the places stay", w[1].right == 700 && w[0].left == 700);
+    std::vector<Win> tri = {{nullptr, {0, 0, 600, 1080}}, {nullptr, {610, 0, 1920, 540}}, {nullptr, {610, 540, 1920, 1080}}}; w = Swapped(tri, R, 10, {}); ok("one with the two beside it, the gap kept", w[0].left == 610 && w[0].right == 1920 && w[0].bottom == 1080 && w[1].left == 0 && w[1].right == 600 && w[1].bottom == 540 && w[2].top == 540);
+    w = Swapped({{nullptr, {0, 0, 960, 300}}, {nullptr, {0, 300, 960, 1080}}}, B, 0, {}); ok("one above the other too", w[0].top == 300 && w[0].bottom == 1080 && w[1].top == 0 && w[1].bottom == 300);
     fflush(stdout); return bad;
 }
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
