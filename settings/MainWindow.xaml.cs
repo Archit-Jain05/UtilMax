@@ -247,6 +247,8 @@ public partial class MainWindow : Window
         Title("Taskbar auto-hide", "The taskbar slides away when you aren't using it and comes back when you touch its screen edge. Works at the top and the sides too. Changes show within a second.");
         Toggle(TbKey, "Pinned", 0, "Keep it showing", "The same as double-clicking empty taskbar space: the bar stays, windows keep their normal space");
         Toggle(TbKey, "DoubleClickPin", 1, "Double-click empty taskbar space pins it");
+        Toggle(TbKey, "Desktop", 1, "Keep it showing on the desktop", "It stays out while no window is open on the screen, or all are minimized");
+        Slide(TbKey, "Back", 40, 0, 100, 5, "%", "Black tint", "While it auto-hides, not while pinned or on the desktop. 40% looks like a dark glass Start menu, 0 leaves the taskbar as it is");
         Section("Timing");
         Slide(TbKey, "HideDelay", 500, 0, 3000, 100, " ms", "Wait before hiding");
         Slide(TbKey, "RevealDelay", 0, 0, 1000, 50, " ms", "Wait before showing");
@@ -259,12 +261,13 @@ public partial class MainWindow : Window
 
     void ZonesPage()
     {
-        Title("Zones", "Win+arrows move the window between your zones, and Ctrl+Alt+1, 2, 3... go straight to one. Windows in zones are grouped: resize one and its neighbours follow. Zones are numbered left to right, then top to bottom.");
+        Title("Zones", "Win+arrows move the window between your zones, and Ctrl+Alt+1, 2, 3... go straight to one. Windows that touch are grouped by themselves, zones or not: point at the border between two for a bar to resize both, click one and the other comes along. Zones are numbered left to right, then top to bottom.");
         Choose(ZoneKey, "Layout", 0, "Layout", "", "Halves", "Thirds", "Wide centre (25 / 50 / 25)", "Sidebar (30 / 70)", "Four corners", "My own");
         var box = new TextBox { MinWidth = 300, Text = Str(ZoneKey, "Custom", "0,0,50,100;50,0,100,50;50,50,100,100"), ToolTip = "left,top,right,bottom in percent; zones separated by ;" }; AutomationProperties.SetName(box, "My own layout");
         box.LostFocus += (_, _) => Set(ZoneKey, "Custom", box.Text);
         Row("My own layout", "left,top,right,bottom in percent, one zone after another separated by ;  (up to 9)", box);
         Slide(ZoneKey, "Gap", 0, 0, 40, 2, " px", "Space between windows");
+        Toggle(ZoneKey, "Fill", 1, "Fill the space that is left", "A window put next to one you resized takes the rest of the screen, not just its zone");
     }
 
     void PickPage()
