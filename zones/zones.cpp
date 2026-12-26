@@ -2,7 +2,7 @@
 //   Ctrl+Alt+1..9      put the window you're in into zone 1..9 of the chosen layout, on the screen it is on
 //   Win+Arrows         move the window between your zones (Windows' own Win+Arrow snapping is switched off while this runs):
 //                      Left/Right/Up/Down go to the next zone that way; with none there, Up maximizes and Down minimizes (or restores a maximized window)
-// Windows that touch are a group, however they got there: point at the border between two and a bar to drag both by appears, its grip, clicked, swaps them; clicking one brings
+// Windows that touch are a group, however they got there: point at the border between two and a bar to drag both by appears, stay on its grip for a second and it is a button that swaps them; clicking one brings
 // the rest up behind it. While a border is dragged the windows are covered by plain panels with their icons, and take their new size once, at the
 // end: many apps (Settings, Explorer, Terminal) tear or jitter when they are resized at every step. Moving one away takes it out. A window put next to one that was resized fills the space that is left.
 // (Windows' own snap groups can't be joined from outside: it only links windows it placed itself, and those always leave room for a
@@ -110,10 +110,14 @@ static std::vector<Win> Windows(HWND like) {   // on the same screen, front to b
 static std::vector<std::pair<HWND, HWND>> gLinks;
 static bool TouchAny(const RECT& a, const RECT& b, int gap, int* side = nullptr) { for (int s = 0; s < 4; s++) if (Touch(a, b, s, gap)) { if (side) *side = s; return true; } return false; }
 static bool Linked(HWND a, HWND b) { for (auto& l : gLinks) if ((l.first == a && l.second == b) || (l.first == b && l.second == a)) return true; return false; }
+// b now lies against side s of a: whoever a was linked with there and b has covered isn't its neighbour any more.
+static void Outdated(const Win& a, const Win& b, int s, int gap) {
+    for (size_t i = 0; i < gLinks.size();) { auto& l = gLinks[i]; Win x = {l.first == a.h ? l.second : l.second == a.h ? l.first : nullptr, {}}; RECT u; if (x.h && Vis(x.h, &x.v) && Touch(a.v, x.v, s, gap) && IntersectRect(&u, &x.v, &b.v) && !InSight(x, s ^ 2)) gLinks.erase(gLinks.begin() + i); else i++; }
+}
 static void Learn(HWND like) {
     int g = Gap(); for (size_t i = 0; i < gLinks.size();) { RECT a, b; if (!Vis(gLinks[i].first, &a) || !Vis(gLinks[i].second, &b) || (!IsIconic(gLinks[i].first) && !IsIconic(gLinks[i].second) && !IsZoomed(gLinks[i].first) && !IsZoomed(gLinks[i].second) && !TouchAny(a, b, g))) gLinks.erase(gLinks.begin() + i); else i++; }
     auto w = Windows(like); int s;
-    for (size_t i = 0; i < w.size(); i++) for (size_t j = i + 1; j < w.size(); j++) if (TouchAny(w[i].v, w[j].v, g, &s) && !Linked(w[i].h, w[j].h) && InSight(w[i], s) && InSight(w[j], s ^ 2)) gLinks.push_back({w[i].h, w[j].h});
+    for (size_t i = 0; i < w.size(); i++) for (size_t j = i + 1; j < w.size(); j++) if (TouchAny(w[i].v, w[j].v, g, &s) && !Linked(w[i].h, w[j].h) && InSight(w[i], s) && InSight(w[j], s ^ 2)) { Outdated(w[i], w[j], s, g); Outdated(w[j], w[i], s ^ 2, g); gLinks.push_back({w[i].h, w[j].h}); }
 }
 static std::vector<Win> Group(HWND h) {   // h first, then every window it touches, directly or through others
     std::vector<Win> g; RECT v; if (!Usable(h, &v)) return g; g.push_back({h, v}); int gap = Gap(); auto w = Windows(h);
@@ -232,7 +236,7 @@ static void SlideStep() {
 // The bar: shown while the mouse is on the border between two windows of a group, and while that border is dragged.
 static HWND gBar; static RECT gBarAt; static bool gBarOn = false; static int gBarSide = R; static BYTE gBarAlpha = 0; static HWND gBarOf = nullptr;
 static int Px(int n) { return MulDiv(n, (int)GetDpiForWindow(gBar), 96); }
-static bool gOnSwap = false, gSwapOut = false; static double gSwapA = 0;   // the mouse is on the swap button; at the grip, so the button is wanted; how far it has faded in
+static bool gOnSwap = false, gAtGrip = false, gSwapOut = false; static double gSwapA = 0;   // the mouse is on the swap button; at the grip; has been for a second, so the button is out; how far it has faded in
 static bool gPress = false;   // the button is held down: let go without moving it swaps, else it is a drag like any other
 static const int kSwapR = 13;   // the button, in the middle of the grip: its radius
 static bool HasSwap() { LONG w = gBarAt.right - gBarAt.left, h = gBarAt.bottom - gBarAt.top; return !(gDrag.bar && gCoverOn) && !gDrag.h && std::max(w, h) >= 4 * Px(kSwapR); }
@@ -261,16 +265,17 @@ static RECT BarRect(const std::vector<Win>& g, int s, int gap, LONG line) {   //
     LONG c = line + (s >= R ? gap : -gap) / 2, w = Px(28);   // (the strip is 12; the rest, see-through and open to clicks, is for the swap button)
     if (up) { u.left = c - w / 2; u.right = u.left + w; } else { u.top = c - w / 2; u.bottom = u.top + w; } return u;
 }
-static void BarHide() { if (!gBarOn) return; gBarOn = gOnSwap = gSwapOut = false; gSwapA = 0; gBarAlpha = 0; KillTimer(gCtl, 4); ShowWindow(gBar, SW_HIDE); }
+static void BarHide() { if (!gBarOn) return; gBarOn = gOnSwap = gAtGrip = gSwapOut = false; gSwapA = 0; gBarAlpha = 0; KillTimer(gCtl, 4); KillTimer(gCtl, 5); ShowWindow(gBar, SW_HIDE); }
 static void BarShow(const RECT& at, int s) {
     bool same = gBarOn && gBarSide == s && at.right - at.left == gBarAt.right - gBarAt.left && at.bottom - at.top == gBarAt.bottom - gBarAt.top; gBarAt = at; gBarSide = s;
     if (same) SetWindowPos(gBar, nullptr, at.left, at.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); else BarPaint();
     if (!gBarOn) { gBarOn = true; SetWindowPos(gBar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); }
 }
 static void Hover(POINT p) {   // the mouse moved on the bar
-    bool out = AtGrip(p), change = out != gSwapOut; gSwapOut = out; if (change) SetTimer(gCtl, 4, 10, nullptr);
+    if (bool at = AtGrip(p); at != gAtGrip) { gAtGrip = at; if (at) SetTimer(gCtl, 5, 1000, nullptr); else { KillTimer(gCtl, 5); gSwapOut = false; SetTimer(gCtl, 4, 10, nullptr); } }
     if (bool on = OnSwap(p); on != gOnSwap) { gOnSwap = on; BarPaint(); }
 }
+static void SwapOut() { KillTimer(gCtl, 5); if (!gAtGrip || gDrag.bar) return; gSwapOut = true; SetTimer(gCtl, 4, 10, nullptr); POINT p; GetCursorPos(&p); Hover(p); }   // a second at the grip
 static void SwapFade() { gSwapA = std::min(1.0, std::max(0.0, gSwapA + (gSwapOut ? .2 : -.2))); if (gSwapA <= 0 || gSwapA >= 1) KillTimer(gCtl, 4); if (gBarOn) BarPaint(); }
 // Is p on a border between two windows of a group? Then the group, the left or upper one of the two first.
 static bool Border(POINT p, std::vector<Win>* g, int* side) {
@@ -280,7 +285,7 @@ static bool Border(POINT p, std::vector<Win>* g, int* side) {
         int s; if (!TouchAny(a, b, gap, &s)) continue; HWND h = l.first; if (s < R) { std::swap(a, b); s ^= 2; h = l.second; }   // now b is right of or below a
         LONG line = (Side(a, s) + gap / 2 + Side(b, s ^ 2) - gap / 2) / 2, x = s == R ? p.x : p.y, y = s == R ? p.y : p.x, y1 = std::max(s == R ? a.top : a.left, s == R ? b.top : b.left), y2 = std::min(s == R ? a.bottom : a.right, s == R ? b.bottom : b.right);
         if (std::abs((int)(x - line)) > (own ? Px(15) : reach) || y < y1 || y >= y2) continue;
-        if (!own && gap && !InSight({h, a}, s)) continue;
+        if (!own && (!InSight({h, a}, s) || !InSight({h == l.first ? l.second : l.first, b}, s ^ 2))) continue;   // (one of them may be behind another window)
         *g = Group(h); *side = s; return g->size() > 1;
     }
     return false;
@@ -338,16 +343,24 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
+// Picked up, not resized? A resize leaves the side across from the dragged one where it is. (The size alone doesn't tell: a snapped window
+// gets its old size back as soon as it is picked up.)
+static bool PickedUp(const RECT& o, const RECT& n) { return (!Near(o.left, n.left, 2) && !Near(o.right, n.right, 2)) || (!Near(o.top, n.top, 2) && !Near(o.bottom, n.bottom, 2)); }
 static void DragStart(HWND h) { CoverHide(); BarHide(); Learn(h); gDrag.g = Group(h); gDrag.in.clear(); gDrag.h = gDrag.g.size() > 1 ? h : nullptr; if (gDrag.h) PostMessageW(gCtl, WM_NULL, 0, 0); }   // (wakes the loop at the end of this file, which takes the steps)
 static void DragStep() {
-    static RECT was; RECT n; if (!gDrag.h || !Vis(gDrag.h, &n) || (EqualRect(&n, &was) && gCoverOn)) return; was = n; const RECT o = gDrag.g[0].v; int gap = Gap(); gDrag.to.clear(); for (auto& w : gDrag.g) gDrag.to.push_back(w.v);
-    if (std::abs((n.right - n.left) - (o.right - o.left)) > 2 || std::abs((n.bottom - n.top) - (o.bottom - o.top)) > 2) for (int s = 0; s < 4; s++) if (Side(n, s) != Side(o, s)) {   // (else it was moved, not resized)
+    static RECT was; RECT n; if (!gDrag.h || !Vis(gDrag.h, &n) || (EqualRect(&n, &was) && gCoverOn)) return; was = n; const RECT o = gDrag.g[0].v; int gap = Gap(); if (PickedUp(o, n)) { gDrag.h = nullptr; CoverHide(); BarHide(); return; }   // nothing more to do with this drag
+    gDrag.to.clear(); for (auto& w : gDrag.g) gDrag.to.push_back(w.v);
+    for (int s = 0; s < 4; s++) if (!Near(Side(n, s), Side(o, s), 2)) {
         auto line = Line(gDrag.g, s, gap); if (!line.empty()) Join(0); for (auto& f : line) { gDrag.to[f.first] = Pulled(gDrag.to[f.first], f.second, Side(n, s), s, gap); Join(f.first); }
         if (!line.empty()) { gBarAlpha = 240; BarShow(BarRect(gDrag.g, s, gap, Side(n, s)), s | 2); }
     }
     if (!gDrag.in.empty()) { gDrag.to[0] = n; CoverShow(); }
 }
-static void DragEnd() { if (gDrag.h) { DragStep(); BarHide(); Land(); } gDrag.h = nullptr; }
+static void DragEnd() {
+    if (gDrag.h) DragStep();
+    if (gDrag.h) { BarHide(); Land(); }
+    gDrag.h = nullptr;
+}
 
 // ---- zones
 struct In { HWND h; int zone; RECT at; }; static std::vector<In> gIn;   // which zone a window was put in (its edges may have been dragged since)
@@ -449,6 +462,7 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_TIMER && w == 2) { BarPoll(); return 0; }
     if (m == WM_TIMER && w == 3) { CoverTick(); return 0; }
     if (m == WM_TIMER && w == 4) { SwapFade(); return 0; }
+    if (m == WM_TIMER && w == 5) { SwapOut(); return 0; }
     if (m == WM_TIMER) { KillTimer(h, w); if (IsWindow((HWND)w)) Learn((HWND)w); return 0; }
     if (m == WM_HOTKEY) { Snap((int)w - 1); return 0; }
     if (m == WM_CLOSE) { DestroyWindow(h); return 0; }
@@ -473,6 +487,8 @@ static int SelfTest() {   // (checks the arithmetic; nothing on the screen is to
     r = Pulled(a, R, 700, L, 0); ok("the follower ends where the dragged edge is", r.right == 700 && r.left == 0); r = Pulled(a, R, 700, L, 10); ok("or a gap away", r.right == 690); r = Pulled(a, R, -50, L, 0); ok("but never squeezed to nothing", r.right == 200);
     r = Fill({960, 0, 1920, 1080}, wa, {{nullptr, {0, 0, 700, 1080}}}, 0); ok("a window snapped beside a narrow one gets the rest", r.left == 700 && r.right == 1920); r = Fill({0, 0, 960, 1080}, wa, {{nullptr, {1200, 0, 1920, 1080}}}, 0); ok("on the other side too", r.right == 1200);
     r = Fill({960, 0, 1920, 1080}, wa, {{nullptr, {100, 200, 700, 900}}}, 0); ok("a loose window is ignored", r.left == 960);
+    ok("a snapped window picked up (and given its old size back) isn't a resize", PickedUp({960, 0, 1920, 1080}, {1100, 0, 1600, 400}) && PickedUp({0, 0, 960, 1080}, {5, 9, 965, 1089}));
+    ok("a dragged edge or corner is", !PickedUp({960, 0, 1920, 1080}, {800, 0, 1920, 1080}) && !PickedUp({960, 0, 1920, 540}, {900, 0, 1920, 600}));
     std::vector<Win> two = {{nullptr, {0, 0, 700, 1080}}, {nullptr, {700, 0, 1920, 1080}}}; auto w = Swapped(two, R, 0); ok("two windows change places at their own size", w[0].left == 1220 && w[0].right == 1920 && w[1].left == 0 && w[1].right == 1220);
     std::vector<Win> tri = {{nullptr, {0, 0, 600, 1080}}, {nullptr, {610, 0, 1920, 540}}, {nullptr, {610, 540, 1920, 1080}}}; w = Swapped(tri, R, 10); ok("one with the two beside it, the gap kept", w[0].left == 1320 && w[1].left == 0 && w[2].left == 0 && w[1].right == 1310 && w[2].top == 540);
     w = Swapped({{nullptr, {0, 0, 960, 300}}, {nullptr, {0, 300, 960, 1080}}}, B, 0); ok("one above the other too", w[0].top == 780 && w[0].bottom == 1080 && w[1].top == 0 && w[1].bottom == 780);
