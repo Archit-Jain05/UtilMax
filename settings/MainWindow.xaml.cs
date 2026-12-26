@@ -30,7 +30,7 @@ public partial class MainWindow : Window
         ["dockit"] = ("A dock for your apps on every screen. Drop an app on it to pin it.", ""),
         ["picker"] = ("Press Win+Shift+C and click any pixel to copy its colour.", ""),
         ["taskbar"] = ("Slides the taskbar out of view, at any edge, and gives its space to your windows.", "Double-click empty taskbar space to pin it, again to unpin."),
-        ["zones"] = ("Your own snap layouts: Ctrl+Alt+1..9 puts the window into that zone.", ""),
+        ["zones"] = ("Your own snap layouts: Ctrl+Alt+1..9 or Win+arrows puts the window into a zone.", "While on, Win+arrows use your zones instead of Windows' snapping."),
         ["livewall"] = ("Live wallpaper for the desktop and the lock screen.", "Off gives Windows' own wallpaper and lock screen back."),
         ["audiosplit"] = ("Plays sound on more than one pair of earphones at once.", "On opens its window; it doesn't start with Windows."),
         ["pocketdesk"] = ("The server your phone's deck connects to.", "Windows asks for permission when you switch it off or back on."),
@@ -259,7 +259,7 @@ public partial class MainWindow : Window
 
     void ZonesPage()
     {
-        Title("Zones", "Press Ctrl+Alt+1, 2, 3... to put the window you're in into that zone of the layout, on the screen it is on. Zones are numbered left to right, then top to bottom.");
+        Title("Zones", "Win+arrows move the window between your zones, and Ctrl+Alt+1, 2, 3... go straight to one. Windows in zones are grouped: resize one and its neighbours follow. Zones are numbered left to right, then top to bottom.");
         Choose(ZoneKey, "Layout", 0, "Layout", "", "Halves", "Thirds", "Wide centre (25 / 50 / 25)", "Sidebar (30 / 70)", "Four corners", "My own");
         var box = new TextBox { MinWidth = 300, Text = Str(ZoneKey, "Custom", "0,0,50,100;50,0,100,50;50,50,100,100"), ToolTip = "left,top,right,bottom in percent; zones separated by ;" }; AutomationProperties.SetName(box, "My own layout");
         box.LostFocus += (_, _) => Set(ZoneKey, "Custom", box.Text);
