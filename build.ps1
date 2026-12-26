@@ -13,8 +13,8 @@ $native = @{
     host   = @{ src = 'host\utilmax.cpp'; exe = 'UtilMax'; ico = 'utilmax'; about = 'UtilMax'; libs = '-lole32 -lshell32 -ladvapi32 -luser32 -lversion' }
     dockit = @{ src = 'dockit\dockit.cpp'; exe = 'DockIt'; ico = 'dockit'; about = 'DockIt'; libs = '-lole32 -loleaut32 -luuid -ldwmapi -lgdiplus -lgdi32 -lshell32 -ladvapi32 -luser32 -lcomdlg32' }
     picker = @{ src = 'picker\picker.cpp'; exe = 'ColourPicker'; ico = 'picker'; about = 'Colour picker'; libs = '-lgdiplus -lgdi32 -lshell32 -ladvapi32 -luser32' }
-    taskbar = @{ src = 'taskbar\taskbar.cpp'; exe = 'TaskbarAutohide'; ico = 'utilmax'; about = 'Taskbar auto-hide'; libs = '-lole32 -loleaut32 -luuid -ldwmapi -lshell32 -ladvapi32 -luser32' }
-    zones = @{ src = 'zones\zones.cpp'; exe = 'Zones'; ico = 'utilmax'; about = 'Zones'; libs = '-ldwmapi -lshell32 -ladvapi32 -luser32' }
+    taskbar = @{ src = 'taskbar\taskbar.cpp'; exe = 'TaskbarAutohide'; ico = 'utilmax'; about = 'Taskbar auto-hide'; libs = '-lgdi32 -lole32 -loleaut32 -luuid -ldwmapi -lshell32 -ladvapi32 -luser32' }
+    zones = @{ src = 'zones\zones.cpp'; exe = 'Zones'; ico = 'utilmax'; about = 'Zones'; libs = '-ldwmapi -lgdi32 -lole32 -luuid -lshell32 -ladvapi32 -luser32' }
     # DockIt's settings window: a Flutter app, with a launcher built here instead of by Visual Studio
     docksettings = @{ src = 'dockit_settings\launcher\launcher.cpp'; exe = 'DockItSettings'; dir = 'out\DockItSettings'; flutter = 'dockit_settings'; ico = 'dockit'; about = 'DockIt settings'
                       libs = "-I$eph $eph\flutter_windows.dll.lib -ldwmapi -lole32 -lshell32 -luser32" }

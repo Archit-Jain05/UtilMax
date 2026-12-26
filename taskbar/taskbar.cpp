@@ -14,13 +14,13 @@
 // moved to the same cell of the full area. Touch the screen edge to bring the bar back.
 //
 // Changing the space windows get (SPI_SETWORKAREA) makes Windows stop every window for about half a second, whoever asks; announcing
-// it to all windows takes seconds more when one is slow to answer. So pinning and unpinning move the windows themselves, along with the bar, and
-// the change itself, never announced, waits until nobody has touched the mouse or keyboard for a few seconds.
+// it to all windows takes seconds more when one is slow to answer. So it is done once, unannounced, when nobody has touched the mouse or
+// keyboard for a few seconds; pinning and unpinning only move the windows themselves, along with the bar.
 //
 // Pinned (double-click empty taskbar space, or --toggle): the bar stays, windows keep their normal space, snapping is left
 // alone. Double-click again to unpin.
 // Settings: HKCU\Software\TaskbarAutohide (DWORDs): HideDelay ms 500, RevealDelay ms 0, SlideMs 220, PeekPx 2,
-// Reclaim 1 (give the space to windows), FixSnap 1, DoubleClickPin 1, Pinned 0.
+// Reclaim 1 (give the space to windows), FixSnap 1, DoubleClickPin 1, Pinned 0, Desktop 1 (stay out while no window is open on the screen), Back 40 (black tint behind the bar in %, 0: none; with a see-through, blurred taskbar 40 looks like a dark glass Start menu).
 #ifndef UNICODE
 #define UNICODE
 #endif
@@ -45,15 +45,15 @@ static double NowF() { static LARGE_INTEGER f = [] { LARGE_INTEGER q; QueryPerfo
 static ULONGLONG NowMs() { return (ULONGLONG)NowF(); }   // (not GetTickCount64: that moves in steps of 16 ms, two frames of a 144 Hz screen)
 
 // ---------------------------------------------------------------- settings
-struct Cfg { int hideDelay = 500, revealDelay = 0, slideMs = 220, peek = 2; bool reclaim = true, fixSnap = true, dblPin = true, pinned = false; };
+struct Cfg { int hideDelay = 500, revealDelay = 0, slideMs = 220, peek = 2, back = 40; bool reclaim = true, fixSnap = true, dblPin = true, desktop = true, pinned = false; };
 static Cfg gCfg; static CRITICAL_SECTION gCs;
 
 static DWORD Dw(const wchar_t* n, DWORD def) { DWORD v, s = 4; return !RegGetValueW(HKEY_CURRENT_USER, kKey, n, RRF_RT_REG_DWORD, nullptr, &v, &s) ? v : def; }
 static int Clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static void LoadCfg() {
     Cfg c; c.hideDelay = Clampi((int)Dw(L"HideDelay", 500), 0, 10000); c.revealDelay = Clampi((int)Dw(L"RevealDelay", 0), 0, 5000);
-    c.slideMs = Clampi((int)Dw(L"SlideMs", 220), 30, 2000); c.peek = Clampi((int)Dw(L"PeekPx", 2), 1, 20);
-    c.reclaim = Dw(L"Reclaim", 1) != 0; c.fixSnap = Dw(L"FixSnap", 1) != 0; c.dblPin = Dw(L"DoubleClickPin", 1) != 0; c.pinned = Dw(L"Pinned", 0) != 0;
+    c.slideMs = Clampi((int)Dw(L"SlideMs", 220), 30, 2000); c.peek = Clampi((int)Dw(L"PeekPx", 2), 1, 20); c.back = Clampi((int)Dw(L"Back", 40), 0, 100);
+    c.reclaim = Dw(L"Reclaim", 1) != 0; c.fixSnap = Dw(L"FixSnap", 1) != 0; c.dblPin = Dw(L"DoubleClickPin", 1) != 0; c.desktop = Dw(L"Desktop", 1) != 0; c.pinned = Dw(L"Pinned", 0) != 0;
     EnterCriticalSection(&gCs); gCfg = c; LeaveCriticalSection(&gCs);
 }
 static Cfg Get() { EnterCriticalSection(&gCs); Cfg c = gCfg; LeaveCriticalSection(&gCs); return c; }
@@ -94,7 +94,7 @@ static bool MapSnapCell(const RECT& stale, const RECT& full, const RECT& vb, REC
 
 // ---------------------------------------------------------------- moving the taskbar
 struct Bar {
-    HWND tray = nullptr; bool primary = false, shown = true, hasRegion = false;
+    HWND tray = nullptr; bool primary = false, shown = true, hasRegion = false, desk = false; ULONGLONG deskAt = 0; double sent = 0;   // sent: when a double-click told it to go; the mouse, still there, doesn't hold it until it has left once
     double p = 0, from = 0, to = 0, animStart = 0; ULONGLONG wantSince = 0, lastWanted = 0, lastVerify = 0; int appliedPx = -100000; int size = 0;
     RECT rect{};
 };
@@ -136,6 +136,20 @@ static bool KeepOpen(bool overBar) {
         CloseHandle(h);
     }
     return hit;
+}
+
+// Nothing but the desktop on that screen: minimized windows don't count, nor those behind a desktop brought up with Win+D.
+static bool OnDesktop(HMONITOR m) {
+    struct Q { HMONITOR m; bool any; } q = {m, false};
+    EnumWindows([](HWND h, LPARAM l) -> BOOL {   // front to back
+        Q& q = *(Q*)l; LONG_PTR st = GetWindowLongPtrW(h, GWL_STYLE), ex = GetWindowLongPtrW(h, GWL_EXSTYLE); if (!(st & WS_VISIBLE) || (st & WS_MINIMIZE)) return TRUE;
+        wchar_t cls[64] = L""; GetClassNameW(h, cls, 64); if (!wcscmp(cls, L"Progman")) return FALSE;
+        if ((ex & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT)) || !wcsncmp(cls, L"Shell_", 6) || !wcscmp(cls, L"WorkerW") || MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) != q.m) return TRUE;
+        RECT r; DWORD cloaked = 0; if (!GetWindowRect(h, &r) || r.right - r.left < 100 || r.bottom - r.top < 60) return TRUE;
+        DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked); if (cloaked) return TRUE;
+        q.any = true; return FALSE;
+    }, (LPARAM)&q);
+    return !q.any;
 }
 
 // ---------------------------------------------------------------- snapped windows
@@ -254,7 +268,7 @@ static void SettleAll(const Area& a, bool pinned, bool fixSnap) { gGlide.clear()
 static void SettleMoved(ULONGLONG now, const Area& a, bool pinned, bool fixSnap) {
     if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) return;   // a drag is still going on
     std::vector<HWND> ready; EnterCriticalSection(&gPendCs);
-    for (auto it = gPending.begin(); it != gPending.end();) { if (now - it->second >= 150) { ready.push_back(it->first); it = gPending.erase(it); } else ++it; }
+    for (auto it = gPending.begin(); it != gPending.end();) { if (now - it->second >= (pinned && IsZoomed(it->first) ? 0 : 150)) { ready.push_back(it->first); it = gPending.erase(it); } else ++it; }
     LeaveCriticalSection(&gPendCs);
     for (HWND h : ready) { RECT wr, to; if (IsWindow(h) && GetAncestor(h, GA_ROOT) == h && Target(h, a, pinned, fixSnap, false, wr, to)) Move(h, to); }
 }
@@ -299,7 +313,19 @@ static void SyncBars(std::vector<Bar>& bars) {
     add(FindWindowW(L"Shell_TrayWnd", nullptr), true);
     for (HWND s = nullptr; (s = FindWindowExW(nullptr, s, L"Shell_SecondaryTrayWnd", nullptr));) add(s, false);
 }
-static HWND gCtl;
+static HWND gCtl, gBack;
+// The dark tint while the bar isn't pinned: a black, see-through window right behind the taskbar that slides with it. The taskbar shows it, and
+// blurs it with everything else behind, as far as it is see-through itself. ponytail: the main taskbar's only, one per screen if a second one ever needs it.
+static void Back(const Bar& bar, Edge e, int hidden, bool pinned, int percent) {
+    static int alpha = 0, at = -1; static bool on = false; static HWND under = nullptr; static double was = 0; const RECT& r = bar.rect;
+    double now = NowF(); int want = pinned ? 0 : percent * 255 / 100, step = std::max(1, (int)((now - was) * 1.5)); was = now;
+    bool show = bar.p < 1 && (want || alpha); int a = !on ? want : alpha < want ? std::min(want, alpha + step) : std::max(want, alpha - step);   // (fades when pinned or unpinned)
+    if (!show || (!a && !want)) { if (on) { ShowWindowAsync(gBack, SW_HIDE); on = false; } alpha = 0; return; }
+    if (a != alpha) { alpha = a; SetLayeredWindowAttributes(gBack, 0, (BYTE)a, LWA_ALPHA); }
+    HWND above = GetWindow(gBack, GW_HWNDPREV); if (on && at == hidden && above == bar.tray && under == bar.tray) return;
+    int x = r.left + (e == Edge::Left ? -hidden : e == Edge::Right ? hidden : 0), y = r.top + (e == Edge::Top ? -hidden : e == Edge::Bottom ? hidden : 0);
+    SetWindowPos(gBack, bar.tray, x, y, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_SHOWWINDOW); at = hidden; under = bar.tray; on = true;
+}
 // For Zones: the space windows have now, which Windows itself may only hear about a little later.
 static void Publish(const RECT& r) { SetPropW(gCtl, L"WorkL", (HANDLE)(LONG_PTR)r.left); SetPropW(gCtl, L"WorkT", (HANDLE)(LONG_PTR)r.top); SetPropW(gCtl, L"WorkR", (HANDLE)(LONG_PTR)r.right); SetPropW(gCtl, L"WorkB", (HANDLE)(LONG_PTR)r.bottom); }
 static DWORD IdleMs() { LASTINPUTINFO l{sizeof l}; return GetLastInputInfo(&l) ? GetTickCount() - l.dwTime : 0; }
@@ -312,7 +338,7 @@ static DWORD WINAPI Worker(LPVOID) {
         if (now - lastCfg >= 1000) { LoadCfg(); lastCfg = now; cfg = Get(); } else cfg = Get();
         if (bars.empty() || now - lastMaint >= 1000) { SyncBars(bars); lastMaint = now; }
         if (bars.empty()) { Sleep(250); continue; }
-        POINT pt; GetCursorPos(&pt); bool lbutton = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0, keep = KeepOpen([&] { for (auto& b : bars) if (b.primary && PtInRect(&b.rect, pt)) return true; return false; }()), animating = false;
+        POINT pt; GetCursorPos(&pt); bool lbutton = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0, keep = KeepOpen([&] { for (auto& b : bars) if (b.primary && !b.sent && PtInRect(&b.rect, pt)) return true; return false; }()), animating = false;
 
         for (auto& bar : bars) {
             RECT br; if (!GetWindowRect(bar.tray, &br) || IsRectEmpty(&br)) continue;
@@ -322,13 +348,15 @@ static DWORD WINAPI Worker(LPVOID) {
             if (bar.primary) { area.bar = br; area.mon = mi.rcMonitor; area.e = e; havePrimary = true; }
 
             bool inZone = InEdgeStrip(pt, mi.rcMonitor, e, cfg.peek) && !(lbutton && !bar.shown), inBar = bar.shown && PtInRect(&br, pt);
-            bool wants = cfg.pinned || inZone || inBar || (keep && bar.primary);
+            if (bar.sent && !PtInRect(&br, pt) && !InEdgeStrip(pt, mi.rcMonitor, e, cfg.peek)) bar.sent = 0;
+            if (now - bar.deskAt >= 100) { bar.deskAt = now; bar.desk = cfg.desktop && OnDesktop(MonitorFromWindow(bar.tray, MONITOR_DEFAULTTONEAREST)); }
+            bool wants = cfg.pinned || bar.desk || (!bar.sent && (inZone || inBar)) || (keep && bar.primary);
             if (wants) bar.lastWanted = now;
             if (wants && !bar.wantSince) bar.wantSince = now;
             if (!wants) bar.wantSince = 0;
             bool shown = bar.shown;
             if (!shown && wants && now - bar.wantSince >= (ULONGLONG)(cfg.pinned ? 0 : cfg.revealDelay)) shown = true;
-            if (shown && !wants && now - bar.lastWanted >= (ULONGLONG)cfg.hideDelay) shown = false;
+            if (shown && !wants && (bar.sent ? frame - bar.sent >= 60 : now - bar.lastWanted >= (ULONGLONG)cfg.hideDelay)) shown = false;   // (60 ms: the windows get ready to go with it)
             double target = shown ? 0.0 : 1.0;
             if (shown != bar.shown || target != bar.to) { bar.shown = shown; bar.from = bar.p; bar.to = target; bar.animStart = frame; }
             if (bar.p != bar.to) { animating = true; double t = (frame - bar.animStart) / cfg.slideMs; if (t > 1) t = 1; bar.p = bar.from + (bar.to - bar.from) * Ease(t); if (t >= 1) bar.p = bar.to; }
@@ -341,12 +369,13 @@ static DWORD WINAPI Worker(LPVOID) {
                 if (px != bar.appliedPx || stale) ApplyOffset(bar, e, px, fully, cfg.peek);
             }
             if (fully != bar.hasRegion && px == bar.appliedPx) ApplyOffset(bar, e, px, fully, cfg.peek);
+            if (bar.primary) Back(bar, e, px, cfg.pinned || bar.desk, cfg.back);
         }
 
         // a double-click on empty taskbar space pins / unpins
         if (InterlockedExchange(&gDblAt, 0) && cfg.dblPin) {
             POINT d = {gDblX, gDblY};
-            for (auto& bar : bars) if (PtInRect(&bar.rect, d) && bar.p < 0.01 && EmptySpot(d)) { SetPinned(!cfg.pinned); cfg = Get(); break; }
+            for (auto& bar : bars) if (PtInRect(&bar.rect, d) && bar.p < 0.01 && EmptySpot(d)) { SetPinned(!cfg.pinned); cfg = Get(); for (auto& b : bars) b.sent = cfg.pinned ? 0 : frame; break; }
         }
 
         // the taskbar's space: the windows' while the bar hides, the bar's while it is pinned (see the top of this file)
@@ -354,8 +383,8 @@ static DWORD WINAPI Worker(LPVOID) {
             RECT wa{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
             bool shown = false, leaving = false; for (auto& b : bars) if (b.primary) { shown = b.shown; leaving = shown && !b.wantSince; }   // leaving: nobody is at the bar, it hides in a moment
             bool normal = cfg.pinned || !cfg.reclaim || (wasNormal != 0 && shown);   // unpinned: windows stay until the bar goes, and go with it
-            area.full = WithEdge(wa, area.bar, area.mon, area.e, true); area.normal = WithEdge(wa, area.bar, area.mon, area.e, false); const RECT& want = normal ? area.normal : area.full;
-            static RECT told{}; if (!EqualRect(&told, &want)) { told = want; Publish(want); }
+            area.full = WithEdge(wa, area.bar, area.mon, area.e, true); area.normal = WithEdge(wa, area.bar, area.mon, area.e, false); const RECT& space = normal ? area.normal : area.full; const RECT& want = cfg.reclaim ? area.full : area.normal;   // (Windows is told "all of it" even while pinned: otherwise it won't let maximized windows be moved, and each change is a stall)
+            static RECT told{}; if (!EqualRect(&told, &space)) { told = space; Publish(space); }
             if (wasNormal != (int)normal) { wasNormal = normal; lastChange = now; StartGlide(frame, area, normal, cfg.fixSnap); }
             else if (gReady && cfg.pinned) StartGlide(frame, area, true, cfg.fixSnap);   // pinned again before it went
             else if (normal && !cfg.pinned && cfg.reclaim && leaving && !gReady && gGlide.empty()) StartGlide(frame, area, false, cfg.fixSnap, true);
@@ -428,6 +457,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     LoadCfg();
     WNDCLASSW wc{}; wc.hInstance = hi; wc.lpfnWndProc = Proc; wc.lpszClassName = L"TaskbarAutohideCtl"; RegisterClassW(&wc);
     gCtl = CreateWindowExW(WS_EX_TOOLWINDOW, L"TaskbarAutohideCtl", L"TaskbarAutohide", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, hi, nullptr);
+    WNDCLASSW bc{}; bc.hInstance = hi; bc.lpfnWndProc = DefWindowProcW; bc.lpszClassName = L"TaskbarAutohideBack"; bc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH); RegisterClassW(&bc);
+    gBack = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, L"TaskbarAutohideBack", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, hi, nullptr); SetLayeredWindowAttributes(gBack, 0, 0, LWA_ALPHA);
     HANDLE hook = CreateThread(nullptr, 0, HookThread, nullptr, 0, nullptr); gWork = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
     MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
     InterlockedExchange(&gStop, 1); if (gHookThread) PostThreadMessageW(gHookThread, WM_QUIT, 0, 0);
