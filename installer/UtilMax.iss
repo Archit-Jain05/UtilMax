@@ -49,6 +49,8 @@ Source: "{#Out}\UtilMax.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Out}\DockIt.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Out}\DockItSettings\*"; DestDir: "{app}\DockItSettings"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Out}\ColourPicker.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Out}\TaskbarAutohide.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Out}\Zones.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Out}\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -84,7 +86,7 @@ end;
 #include "close.iss"
 
 const
-  Ours = 'Name = ''UtilMax.exe'' OR Name = ''DockIt.exe'' OR Name = ''DockItSettings.exe'' OR Name = ''ColourPicker.exe'' OR Name = ''UtilMaxSettings.exe''';
+  Ours = 'Name = ''UtilMax.exe'' OR Name = ''DockIt.exe'' OR Name = ''DockItSettings.exe'' OR Name = ''ColourPicker.exe'' OR Name = ''TaskbarAutohide.exe'' OR Name = ''Zones.exe'' OR Name = ''UtilMaxSettings.exe''';
 
 procedure InitializeWizard();
 begin

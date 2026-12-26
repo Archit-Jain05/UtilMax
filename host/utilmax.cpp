@@ -8,7 +8,7 @@
 //   UtilMax.exe --release        undo what switching apps off changed in their settings (run by the uninstaller)
 //
 // Every utility is its own program that also works and is released without UtilMax:
-//   dockit, picker               come with UtilMax (beside this exe)
+//   dockit, picker, taskbar, zones       come with UtilMax (beside this exe)
 //   livewall, audiosplit, pocketdesk, projecto       installed by their own setups; UtilMax finds them
 // Switches: HKCU\Software\UtilMax, a DWORD per id. The window writes them; this program watches and acts. The first
 // run only writes down what is running already: nothing is started or stopped until a switch is used.
@@ -103,6 +103,10 @@ static std::vector<Util>& Utils() {
             [](const wstring& e, bool) { return Start(e); }, [](const wstring&, bool) { return CloseCtl(L"DockItCtl"); }, [](const wstring&) { return FindWindowW(L"DockItCtl", nullptr) != nullptr; }},
         {L"picker", L"Colour picker", {Here() + L"ColourPicker.exe", Env(L"%LOCALAPPDATA%\\Programs\\ColourPicker\\ColourPicker.exe")}, true,
             [](const wstring& e, bool) { return Start(e); }, [](const wstring&, bool) { return CloseCtl(L"ColourPickerCtl"); }, [](const wstring&) { return FindWindowW(L"ColourPickerCtl", nullptr) != nullptr; }},
+        {L"taskbar", L"Taskbar auto-hide", {Here() + L"TaskbarAutohide.exe", Env(L"%LOCALAPPDATA%\\Programs\\TaskbarAutohide\\TaskbarAutohide.exe")}, true,
+            [](const wstring& e, bool) { return Start(e); }, [](const wstring&, bool) { return CloseCtl(L"TaskbarAutohideCtl"); }, [](const wstring&) { return FindWindowW(L"TaskbarAutohideCtl", nullptr) != nullptr; }},
+        {L"zones", L"Zones", {Here() + L"Zones.exe", Env(L"%LOCALAPPDATA%\\Programs\\Zones\\Zones.exe")}, true,
+            [](const wstring& e, bool) { return Start(e); }, [](const wstring&, bool) { return CloseCtl(L"ZonesCtl"); }, [](const wstring&) { return FindWindowW(L"ZonesCtl", nullptr) != nullptr; }},
         {L"livewall", L"LiveWall", {Env(L"%ProgramFiles%\\LiveWall\\livewall.exe")}, true,
             [](const wstring& e, bool) {   // its own two switches back to what they were, then the app
                 for (auto n : {L"DesktopEnabled", L"LockEnabled"}) { DWORD v; if (GetDw(kLwSaved, n, v)) { SetDw(kLw, n, v); Del(kLwSaved, n); } }
@@ -201,7 +205,7 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         wcscpy(gNid.szInfo, Exe(*u).empty() ? L"It isn't installed on this PC." : w ? L"It didn't start, so its switch is off again." : L"It is still running, so its switch is on again."); Shell_NotifyIconW(NIM_MODIFY, &gNid); gNid.uFlags &= ~NIF_INFO; return 0; }
     case WM_CLOSE: DestroyWindow(h); return 0;
     case WM_DESTROY:   // the two that came with UtilMax close with it (not a DockIt installed by itself); the other apps carry on
-        for (auto c : {L"DockItCtl", L"ColourPickerCtl"}) if (HWND x = FindWindowW(c, nullptr)) {
+        for (auto c : {L"DockItCtl", L"ColourPickerCtl", L"TaskbarAutohideCtl", L"ZonesCtl"}) if (HWND x = FindWindowW(c, nullptr)) {
             DWORD pid; GetWindowThreadProcessId(x, &pid); wchar_t b[1024]; DWORD n = 1024; HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
             bool ours = p && QueryFullProcessImageNameW(p, 0, b, &n) && Lower(b).rfind(Lower(Here()), 0) == 0; if (p) CloseHandle(p);
             if (ours) PostMessageW(x, WM_CLOSE, 0, 0);

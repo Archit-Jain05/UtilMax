@@ -22,13 +22,15 @@ sealed record Util(string Id, string Name, bool Installed, bool Running, bool On
 
 public partial class MainWindow : Window
 {
-    const string Key = @"Software\UtilMax", DockKey = @"Software\DockIt", PickKey = @"Software\ColourPicker", RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string Key = @"Software\UtilMax", DockKey = @"Software\DockIt", PickKey = @"Software\ColourPicker", TbKey = @"Software\TaskbarAutohide", ZoneKey = @"Software\Zones", RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     // what each one is, in a line; and what its switch does when that isn't obvious
     static readonly Dictionary<string, (string What, string Note)> About = new()
     {
         ["dockit"] = ("A dock for your apps on every screen. Drop an app on it to pin it.", ""),
         ["picker"] = ("Press Win+Shift+C and click any pixel to copy its colour.", ""),
+        ["taskbar"] = ("Slides the taskbar out of view, at any edge, and gives its space to your windows.", "Double-click empty taskbar space to pin it, again to unpin."),
+        ["zones"] = ("Your own snap layouts: Ctrl+Alt+1..9 puts the window into that zone.", ""),
         ["livewall"] = ("Live wallpaper for the desktop and the lock screen.", "Off gives Windows' own wallpaper and lock screen back."),
         ["audiosplit"] = ("Plays sound on more than one pair of earphones at once.", "On opens its window; it doesn't start with Windows."),
         ["pocketdesk"] = ("The server your phone's deck connects to.", "Windows asks for permission when you switch it off or back on."),
@@ -48,7 +50,7 @@ public partial class MainWindow : Window
         var beside = IOPath.GetFullPath(IOPath.Combine(AppContext.BaseDirectory, "..", "UtilMax.exe"));
         host = File.Exists(beside) ? beside : Str(Key, "ExePath", beside);
         Ver.Text = "Version " + typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
-        foreach (var (name, glyph) in new[] { ("Utilities", "\uE74C"), ("DockIt", "\uE90E"), ("Colour picker", "\uEF3C") })
+        foreach (var (name, glyph) in new[] { ("Utilities", "\uE74C"), ("DockIt", "\uE90E"), ("Colour picker", "\uEF3C"), ("Taskbar", "\uE90E"), ("Zones", "\uE8A0") })
         {
             var p = new StackPanel { Orientation = Orientation.Horizontal };
             p.Children.Add(new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 15, Width = 28, VerticalAlignment = VerticalAlignment.Center });
@@ -173,7 +175,7 @@ public partial class MainWindow : Window
     void NavChanged(object s, SelectionChangedEventArgs e)
     {
         Body.Children.Clear(); rows.Clear(); Scroll.ScrollToTop();
-        if (Nav.SelectedIndex == 1) DockPage(); else if (Nav.SelectedIndex == 2) PickPage(); else UtilPage();
+        if (Nav.SelectedIndex == 1) DockPage(); else if (Nav.SelectedIndex == 2) PickPage(); else if (Nav.SelectedIndex == 3) TaskbarPage(); else if (Nav.SelectedIndex == 4) ZonesPage(); else UtilPage();
     }
 
     void UtilPage()
@@ -187,6 +189,8 @@ public partial class MainWindow : Window
             {
                 "dockit" => Btn("Settings", () => Nav.SelectedIndex = 1),
                 "picker" => Btn("Settings", () => Nav.SelectedIndex = 2),
+                "taskbar" => Btn("Settings", () => Nav.SelectedIndex = 3),
+                "zones" => Btn("Settings", () => Nav.SelectedIndex = 4),
                 "livewall" => Btn("Open", () => Run(IOPath.Combine(IOPath.GetDirectoryName(u.Path) ?? "", "app", "LiveWallSettings.exe"))),
                 "projecto" => Btn("Open", ShowTracker),
                 _ => null
@@ -236,6 +240,31 @@ public partial class MainWindow : Window
         Section("Pins");
         Toggle(DockKey, "Locked", 0, "Lock the pins", "Nothing can be moved, added or removed by accident");
         Row("All apps", "Opens Windows' list of apps, to drag them from", Btn("Open", () => Run("explorer.exe", "shell:AppsFolder")));
+    }
+
+    void TaskbarPage()
+    {
+        Title("Taskbar auto-hide", "The taskbar slides away when you aren't using it and comes back when you touch its screen edge. Works at the top and the sides too. Changes show within a second.");
+        Toggle(TbKey, "Pinned", 0, "Keep it showing", "The same as double-clicking empty taskbar space: the bar stays, windows keep their normal space");
+        Toggle(TbKey, "DoubleClickPin", 1, "Double-click empty taskbar space pins it");
+        Section("Timing");
+        Slide(TbKey, "HideDelay", 500, 0, 3000, 100, " ms", "Wait before hiding");
+        Slide(TbKey, "RevealDelay", 0, 0, 1000, 50, " ms", "Wait before showing");
+        Slide(TbKey, "SlideMs", 220, 50, 800, 10, " ms", "Slide time");
+        Slide(TbKey, "PeekPx", 2, 1, 10, 1, " px", "Strip left at the edge", "Where you touch to bring it back");
+        Section("Windows");
+        Toggle(TbKey, "Reclaim", 1, "Windows use the space it leaves", "Maximized windows and snaps fill the screen while it is hidden");
+        Toggle(TbKey, "FixSnap", 1, "Fix snapped windows", "Windows snapped with Win+arrows or the edges are moved to fill the freed space. Moved windows may drop out of Windows' snap group.");
+    }
+
+    void ZonesPage()
+    {
+        Title("Zones", "Press Ctrl+Alt+1, 2, 3... to put the window you're in into that zone of the layout, on the screen it is on. Zones are numbered left to right, then top to bottom.");
+        Choose(ZoneKey, "Layout", 0, "Layout", "", "Halves", "Thirds", "Wide centre (25 / 50 / 25)", "Sidebar (30 / 70)", "Four corners", "My own");
+        var box = new TextBox { MinWidth = 300, Text = Str(ZoneKey, "Custom", "0,0,50,100;50,0,100,50;50,50,100,100"), ToolTip = "left,top,right,bottom in percent; zones separated by ;" }; AutomationProperties.SetName(box, "My own layout");
+        box.LostFocus += (_, _) => Set(ZoneKey, "Custom", box.Text);
+        Row("My own layout", "left,top,right,bottom in percent, one zone after another separated by ;  (up to 9)", box);
+        Slide(ZoneKey, "Gap", 0, 0, 40, 2, " px", "Space between windows");
     }
 
     void PickPage()

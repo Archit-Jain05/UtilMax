@@ -6,7 +6,7 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $v = (Get-Content VERSION -TotalCount 1).Trim()
-foreach ($t in 'DockIt', 'ColourPicker', 'UtilMax') {
+foreach ($t in 'DockIt', 'ColourPicker', 'TaskbarAutohide', 'Zones', 'UtilMax') {
     if ((Get-Item "out\$t.exe").VersionInfo.FileVersion -ne $v) { throw "out\$t.exe isn't version ${v}: run .\build.ps1" }
     $p = Start-Process "out\$t.exe" -ArgumentList '--selftest' -Wait -PassThru -WindowStyle Hidden
     if ($p.ExitCode) { throw "$t.exe fails its checks: not packaged" }
@@ -20,7 +20,7 @@ $jobs = foreach ($s in 'UtilMax', 'DockIt') {
 }
 $jobs += Start-ThreadJob -ScriptBlock {
     Set-Location $using:PSScriptRoot
-    Compress-Archive -Force -Path out\UtilMax.exe, out\DockIt.exe, out\DockItSettings, out\ColourPicker.exe, out\app, README.md -DestinationPath "dist\UtilMax-$using:v.zip"
+    Compress-Archive -Force -Path out\UtilMax.exe, out\DockIt.exe, out\DockItSettings, out\ColourPicker.exe, out\TaskbarAutohide.exe, out\Zones.exe, out\app, README.md -DestinationPath "dist\UtilMax-$using:v.zip"
     Compress-Archive -Force -Path out\DockIt.exe, out\DockItSettings -DestinationPath "dist\DockIt-$using:v.zip"
     Compress-Archive -Force -Path out\ColourPicker.exe -DestinationPath "dist\ColourPicker-$using:v.zip"
 }

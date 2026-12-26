@@ -1,8 +1,8 @@
 # Builds everything into out\: UtilMax.exe, DockIt.exe, ColourPicker.exe and app\UtilMaxSettings.exe.
 #   .\build.ps1            all of it, side by side
-#   .\build.ps1 dockit     one part: host, dockit, picker, settings or docksettings (several: dockit,picker)
+#   .\build.ps1 dockit     one part: host, dockit, picker, taskbar, zones, settings or docksettings (several: dockit,picker)
 # Needs TDM-GCC (g++, windres), the .NET 10 SDK and Flutter (no Visual Studio). Close a program before building it: Windows locks running files.
-param([string[]]$Parts = @('host', 'dockit', 'picker', 'settings', 'docksettings'))
+param([string[]]$Parts = @('host', 'dockit', 'picker', 'taskbar', 'zones', 'settings', 'docksettings'))
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $version = (Get-Content VERSION -TotalCount 1).Trim()   # the one place the version is set
@@ -13,6 +13,8 @@ $native = @{
     host   = @{ src = 'host\utilmax.cpp'; exe = 'UtilMax'; ico = 'utilmax'; about = 'UtilMax'; libs = '-lole32 -lshell32 -ladvapi32 -luser32 -lversion' }
     dockit = @{ src = 'dockit\dockit.cpp'; exe = 'DockIt'; ico = 'dockit'; about = 'DockIt'; libs = '-lole32 -loleaut32 -luuid -ldwmapi -lgdiplus -lgdi32 -lshell32 -ladvapi32 -luser32 -lcomdlg32' }
     picker = @{ src = 'picker\picker.cpp'; exe = 'ColourPicker'; ico = 'picker'; about = 'Colour picker'; libs = '-lgdiplus -lgdi32 -lshell32 -ladvapi32 -luser32' }
+    taskbar = @{ src = 'taskbar\taskbar.cpp'; exe = 'TaskbarAutohide'; ico = 'utilmax'; about = 'Taskbar auto-hide'; libs = '-lole32 -loleaut32 -luuid -ldwmapi -lshell32 -ladvapi32 -luser32' }
+    zones = @{ src = 'zones\zones.cpp'; exe = 'Zones'; ico = 'utilmax'; about = 'Zones'; libs = '-ldwmapi -lshell32 -ladvapi32 -luser32' }
     # DockIt's settings window: a Flutter app, with a launcher built here instead of by Visual Studio
     docksettings = @{ src = 'dockit_settings\launcher\launcher.cpp'; exe = 'DockItSettings'; dir = 'out\DockItSettings'; flutter = 'dockit_settings'; ico = 'dockit'; about = 'DockIt settings'
                       libs = "-I$eph $eph\flutter_windows.dll.lib -ldwmapi -lole32 -lshell32 -luser32" }
