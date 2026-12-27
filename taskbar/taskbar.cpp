@@ -195,7 +195,9 @@ static bool Stretch(const RECT& normal, const RECT& full, Edge e, const RECT& vb
     return !EqualRect(out, &vb);
 }
 struct Area { RECT bar, mon, full, normal; Edge e; };   // full: what windows get while the bar hides; normal: while it is pinned
-static void Move(HWND h, const RECT& r) { SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); }   // (async: a hung window holds nothing up)
+// async: a hung window holds nothing up. A maximized one isn't asked: Chrome and the apps built on it answer with all the space Windows knows of,
+// which is the whole screen even while the bar is pinned, and would stay under it.
+static void Move(HWND h, const RECT& r) { SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, UINT(SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | (IsZoomed(h) ? SWP_NOSENDCHANGING : 0))); }
 static RECT Outer(const RECT& want, const RECT& wr, const RECT& vb) { return {want.left + wr.left - vb.left, want.top + wr.top - vb.top, want.right + wr.right - vb.right, want.bottom + wr.bottom - vb.bottom}; }   // visible frame -> window, with its invisible borders
 // A maximized window's rect `w` with the taskbar's side at the edge of `area` (it reaches a border's width past it, as it does on the other sides).
 static RECT MaxRect(RECT w, const RECT& area, const RECT& mon, Edge e) {
@@ -416,6 +418,8 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 static int SelfTest() {
     int bad = 0; auto ok = [&](const char* n, bool v) { printf("%s  %s\n", v ? "pass" : "FAIL", n); if (!v) bad++; };
     RECT mon = {0, 0, 1920, 1080}, bar = {0, 0, 1920, 40}, stale = WithEdge(mon, bar, mon, Edge::Top, false), full = mon, o{};
+    WNDCLASSW wc{}; wc.lpszClassName = L"TaskbarAutohideStubborn"; wc.lpfnWndProc = [](HWND h, UINT m, WPARAM w, LPARAM l) -> LRESULT { if (m == WM_WINDOWPOSCHANGING) { ((WINDOWPOS*)l)->y = 0; return 0; } return DefWindowProcW(h, m, w, l); }; RegisterClassW(&wc);
+    HWND st = CreateWindowExW(0, wc.lpszClassName, L"", WS_OVERLAPPEDWINDOW | WS_MAXIMIZE, 0, 0, 800, 600, nullptr, nullptr, nullptr, nullptr); RECT sr{}; Move(st, {0, 40, 800, 600}); GetWindowRect(st, &sr); ok("a maximized window that puts itself back (Chrome) is moved all the same", sr.top == 40); DestroyWindow(st);   // (never shown)
     ok("a top bar is found at the top", DetectEdge(bar, mon) == Edge::Top); ok("a bottom bar at the bottom", DetectEdge(RECT{0, 1040, 1920, 1080}, mon) == Edge::Bottom);
     ok("a bar on the left is found", DetectEdge(RECT{0, 0, 60, 1080}, mon) == Edge::Left);
     ok("the old work area starts under the bar", stale.top == 40 && stale.bottom == 1080);
