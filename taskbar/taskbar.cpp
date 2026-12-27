@@ -205,6 +205,8 @@ static RECT MaxRect(RECT w, const RECT& area, const RECT& mon, Edge e) {
     switch (e) { case Edge::Top: w.top = area.top - o; break; case Edge::Bottom: w.bottom = area.bottom + o; break; case Edge::Left: w.left = area.left - o; break; default: w.right = area.right + o; }
     return w;
 }
+// One that puts itself back each time is let be after three goes. It does so at once: anything later is somebody maximizing it again.
+static bool Again(HWND h, ULONGLONG now) { static HWND who = nullptr; static int times = 0; static ULONGLONG last = 0; if (who != h || now - last > 250) times = 0; who = h; last = now; return ++times <= 3; }
 // Where a window belongs, if that isn't where it is (wr -> to). change: the bar was just pinned or unpinned (else the window itself moved).
 static bool Target(HWND h, const Area& a, bool pinned, bool fixSnap, bool change, RECT& wr, RECT& to) {
     LONG_PTR st = GetWindowLongPtrW(h, GWL_STYLE), ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
@@ -215,10 +217,7 @@ static bool Target(HWND h, const Area& a, bool pinned, bool fixSnap, bool change
     if (EqualRect(&wr, &a.mon) && (st & WS_CAPTION) != WS_CAPTION) return false;   // full screen
     if (st & WS_MAXIMIZE) {
         to = MaxRect(wr, pinned ? a.normal : a.full, a.mon, a.e); if (EqualRect(&to, &wr)) return false;
-        if (change) return true;
-        static HWND who = nullptr; static int times = 0; static ULONGLONG since = 0; ULONGLONG now = NowMs();   // one that keeps moving back is let be
-        if (who != h || now - since > 5000) { who = h; times = 0; since = now; }
-        return ++times <= 3;
+        return change || Again(h, NowMs());
     }
     if (!pinned) {
         if ((fixSnap && MapSnapCell(a.normal, a.full, vb, &n)) || ((change || fixSnap) && (st & WS_THICKFRAME) && Stretch(a.normal, a.full, a.e, vb, !change, &n))) { to = Outer(n, wr, vb); return true; }
@@ -431,6 +430,7 @@ static int SelfTest() {
     RECT mon = {0, 0, 1920, 1080}, bar = {0, 0, 1920, 40}, stale = WithEdge(mon, bar, mon, Edge::Top, false), full = mon, o{};
     WNDCLASSW wc{}; wc.lpszClassName = L"TaskbarAutohideStubborn"; wc.lpfnWndProc = [](HWND h, UINT m, WPARAM w, LPARAM l) -> LRESULT { if (m == WM_WINDOWPOSCHANGING) { ((WINDOWPOS*)l)->y = 0; return 0; } return DefWindowProcW(h, m, w, l); }; RegisterClassW(&wc);
     HWND st = CreateWindowExW(0, wc.lpszClassName, L"", WS_OVERLAPPEDWINDOW | WS_MAXIMIZE, 0, 0, 800, 600, nullptr, nullptr, nullptr, nullptr); RECT sr{}; Move(st, {0, 40, 800, 600}); GetWindowRect(st, &sr); ok("a maximized window that puts itself back (Chrome) is moved all the same", sr.top == 40); DestroyWindow(st);   // (never shown)
+    { HWND w = (HWND)1; bool quick = true; for (int i = 0; i < 8; i++) quick = quick && Again(w, 10000 + i * 300); ok("maximized again and again: moved every time", quick); ok("one that puts itself back at once is let be after three goes", Again(w, 20000) && Again(w, 20020) && Again(w, 20040) && !Again(w, 20060)); }
     ok("a top bar is found at the top", DetectEdge(bar, mon) == Edge::Top); ok("a bottom bar at the bottom", DetectEdge(RECT{0, 1040, 1920, 1080}, mon) == Edge::Bottom);
     ok("a bar on the left is found", DetectEdge(RECT{0, 0, 60, 1080}, mon) == Edge::Left);
     ok("the old work area starts under the bar", stale.top == 40 && stale.bottom == 1080);
