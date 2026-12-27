@@ -316,12 +316,23 @@ static void SyncBars(std::vector<Bar>& bars) {
     for (HWND s = nullptr; (s = FindWindowExW(nullptr, s, L"Shell_SecondaryTrayWnd", nullptr));) add(s, false);
 }
 static HWND gCtl, gBack;
-// The dark tint while the bar isn't pinned: a black, see-through window right behind the taskbar that slides with it. The taskbar shows it, and
-// blurs it with everything else behind, as far as it is see-through itself. ponytail: the main taskbar's only, one per screen if a second one ever needs it.
-static void Back(const Bar& bar, Edge e, int hidden, bool pinned, int percent) {
-    static int alpha = 0, at = -1; static bool on = false; static HWND under = nullptr; static double was = 0; const RECT& r = bar.rect;
-    double now = NowF(); int want = pinned ? 0 : percent * 255 / 100, step = std::max(1, (int)((now - was) * 1.5)); was = now;
-    bool show = bar.p < 1 && (want || alpha); int a = !on ? want : alpha < want ? std::min(want, alpha + step) : std::max(want, alpha - step);   // (fades when pinned or unpinned)
+// What's right behind the taskbar, in a window of ours that slides with it; the taskbar shows it, and blurs it with everything else behind, as far
+// as it is see-through itself. Not pinned: a dark tint. Pinned: the desktop, live, over whatever reaches under the bar. A maximized window always
+// does, by the width of its border (Windows makes it that much larger than its space on every side), and so do the shadows of the others.
+// ponytail: the main taskbar's only, one per screen if a second one ever needs it.
+static void Back(const Bar& bar, Edge e, int hidden, bool pinned, bool desk, int percent) {
+    static int alpha = 0, at = -1; static bool on = false, lit = false; static HWND under = nullptr, from = nullptr; static HTHUMBNAIL pic = nullptr; static RECT picAt{}; static double was = 0; const RECT& r = bar.rect;
+    bool light = pinned && !hidden;
+    if (light && !(pic && IsWindow(from))) { if (pic) DwmUnregisterThumbnail(pic); pic = nullptr; lit = false; from = FindWindowW(L"Progman", nullptr); if (!from || FAILED(DwmRegisterThumbnail(gBack, from, &pic))) pic = nullptr; }   // (again when Explorer restarted)
+    light = light && pic;
+    double now = NowF(); int want = light ? 255 : pinned || desk ? 0 : percent * 255 / 100, step = std::max(1, (int)((now - was) * 1.5)); was = now;
+    if (pic && (light != lit || (light && !EqualRect(&picAt, &r)))) {
+        RECT d; GetWindowRect(from, &d); DWM_THUMBNAIL_PROPERTIES p{}; p.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE; p.fVisible = light;
+        p.rcSource = {r.left - d.left, r.top - d.top, r.right - d.left, r.bottom - d.top}; p.rcDestination = {0, 0, r.right - r.left, r.bottom - r.top}; DwmUpdateThumbnailProperties(pic, &p);
+        if (lit && !light) { alpha = want; SetLayeredWindowAttributes(gBack, 0, (BYTE)alpha, LWA_ALPHA); }   // (no black flash)
+        lit = light; picAt = r;
+    }
+    bool show = bar.p < 1 && (want || alpha); int a = !on ? want : alpha < want ? std::min(want, alpha + step) : std::max(want, alpha - step);   // (fades when pinned)
     if (!show || (!a && !want)) { if (on) { ShowWindowAsync(gBack, SW_HIDE); on = false; } alpha = 0; return; }
     if (a != alpha) { alpha = a; SetLayeredWindowAttributes(gBack, 0, (BYTE)a, LWA_ALPHA); }
     HWND above = GetWindow(gBack, GW_HWNDPREV); if (on && at == hidden && above == bar.tray && under == bar.tray) return;
@@ -371,7 +382,7 @@ static DWORD WINAPI Worker(LPVOID) {
                 if (px != bar.appliedPx || stale) ApplyOffset(bar, e, px, fully, cfg.peek);
             }
             if (fully != bar.hasRegion && px == bar.appliedPx) ApplyOffset(bar, e, px, fully, cfg.peek);
-            if (bar.primary) Back(bar, e, px, cfg.pinned || bar.desk, cfg.back);
+            if (bar.primary) Back(bar, e, px, cfg.pinned, bar.desk, cfg.back);
         }
 
         // a double-click on empty taskbar space pins / unpins
