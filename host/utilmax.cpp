@@ -197,7 +197,7 @@ static void Changed() {
 static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == gTaskbar && gTaskbar) { Shell_NotifyIconW(NIM_ADD, &gNid); return 0; }   // Explorer restarted
     switch (m) {
-    case WM_TRAY: if (l == WM_LBUTTONUP) OpenWindow(); else if (l == WM_RBUTTONUP) TrayMenu(); return 0;
+    case WM_TRAY: if (l == WM_LBUTTONDBLCLK) OpenWindow(); else if (l == WM_RBUTTONUP) TrayMenu(); return 0;
     case WM_APP_OPEN: OpenWindow(); return 0;
     case WM_APP_CHANGED: Changed(); return 0;
     case WM_APP_SAY: {
