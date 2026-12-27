@@ -41,8 +41,14 @@ static int RenderSnap(int argc, wchar_t** argv) {
 // What Windows hands over when this file or app is dragged.
 static IDataObject* Dragged(const wstring& path) {
     static const GUID kData = {0xB8C0BD9F, 0xED24, 0x455C, {0x83, 0xE6, 0xD5, 0x39, 0x0C, 0x4F, 0xE8, 0xC4}};   // BHID_DataObject
-    IShellItem* it; IDataObject* o = nullptr; if (FAILED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_IShellItem, (void**)&it))) return nullptr;
-    it->BindToHandler(nullptr, kData, IID_IDataObject, (void**)&o); it->Release(); return o;
+    IDataObject* o = nullptr;
+    for (int i = 0; i < 20 && !o; i++) {   // (a busy Windows sometimes hands over nothing the first time)
+        if (i) Sleep(100);
+        IShellItem* it; if (FAILED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_IShellItem, (void**)&it))) continue;
+        it->BindToHandler(nullptr, kData, IID_IDataObject, (void**)&o); it->Release();
+    }
+    if (!o) { printf("FAIL  Windows gives nothing to drag for %ls\n", path.c_str()); fflush(stdout); ExitProcess(1); }
+    return o;
 }
 static wstring TempFile(const wchar_t* name) { wchar_t t[MAX_PATH]; GetTempPathW(MAX_PATH, t); return wstring(t) + name; }
 
