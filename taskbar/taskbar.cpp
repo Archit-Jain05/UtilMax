@@ -15,7 +15,10 @@
 //
 // Changing the space windows get (SPI_SETWORKAREA) makes Windows stop every window for about half a second, whoever asks; announcing
 // it to all windows takes seconds more when one is slow to answer. So it is done once, unannounced, when nobody has touched the mouse or
-// keyboard for a few seconds; pinning and unpinning only move the windows themselves, along with the bar.
+// keyboard for a few seconds; pinning and unpinning only move the windows themselves, along with the bar. Some can't be got out from under the
+// pinned bar that way: those that lay their content out by the space Windows knows of, and those run as administrator. While such a window is the
+// maximized one in front, Windows is told the real space and lays all maximized windows out itself (the TRUE in that call). Not always: it doesn't
+// let them be moved up past that space, so unpinning would begin with the pause every time.
 //
 // Pinned (double-click empty taskbar space, or --toggle): the bar stays, windows keep their normal space, snapping is left
 // alone. Double-click again to unpin.
@@ -197,11 +200,12 @@ static bool Stretch(const RECT& normal, const RECT& full, Edge e, const RECT& vb
 struct Area { RECT bar, mon, full, normal; Edge e; };   // full: what windows get while the bar hides; normal: while it is pinned
 // async: a hung window holds nothing up. A maximized one isn't asked: Chrome and the apps built on it answer with all the space Windows knows of,
 // which is the whole screen even while the bar is pinned, and would stay under it.
-static void Move(HWND h, const RECT& r) { SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, UINT(SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | (IsZoomed(h) ? SWP_NOSENDCHANGING : 0))); }
+static void Move(HWND h, const RECT& r, bool layout = false) { bool z = IsZoomed(h); SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, UINT(SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | (z ? SWP_NOSENDCHANGING : 0) | (z && layout ? SWP_FRAMECHANGED : 0))); }   // layout: it also works out again where its content goes
 static RECT Outer(const RECT& want, const RECT& wr, const RECT& vb) { return {want.left + wr.left - vb.left, want.top + wr.top - vb.top, want.right + wr.right - vb.right, want.bottom + wr.bottom - vb.bottom}; }   // visible frame -> window, with its invisible borders
 // A maximized window's rect `w` with the taskbar's side at the edge of `area` (it reaches a border's width past it, as it does on the other sides).
 static RECT MaxRect(RECT w, const RECT& area, const RECT& mon, Edge e) {
     bool side = e == Edge::Left || e == Edge::Right; LONG o = side ? mon.top - w.top : mon.left - w.left; if (o < 0 || o > 32) o = 0;
+    w.right = std::min(w.right, area.right + o); w.bottom = std::min(w.bottom, area.bottom + o);   // (restored from minimized it's back at its place, but at its full size: past the screen's far side)
     switch (e) { case Edge::Top: w.top = area.top - o; break; case Edge::Bottom: w.bottom = area.bottom + o; break; case Edge::Left: w.left = area.left - o; break; default: w.right = area.right + o; }
     return w;
 }
@@ -229,6 +233,26 @@ static bool Target(HWND h, const Area& a, bool pinned, bool fixSnap, bool change
     if (!(st & WS_THICKFRAME) || n.right - n.left < 200 || n.bottom - n.top < 120) { n = vb; OffsetRect(&n, a.e == Edge::Left ? a.bar.right - vb.left : a.e == Edge::Right ? a.bar.left - vb.right : 0, a.e == Edge::Top ? a.bar.bottom - vb.top : a.e == Edge::Bottom ? a.bar.top - vb.bottom : 0); }   // can't shrink: moved
     to = Outer(n, wr, vb); return true;
 }
+// Where a window's content is. An app without Windows' own title bar may lay itself out by the space Windows knows of (Epic Games, EA) or by a place of
+// its own choice (Steam), not by where its window is: then moving the window doesn't get it out from under the pinned bar.
+static bool Content(HWND h, RECT* c) { if (!GetClientRect(h, c)) return false; MapWindowPoints(h, nullptr, (POINT*)c, 2); return true; }
+static bool Fits(const RECT& c, const RECT& space) { return c.left >= space.left - 1 && c.top >= space.top - 1 && c.right <= space.right + 1 && c.bottom <= space.bottom + 1; }
+static bool SticksOut(const RECT& c, const RECT& w, Edge e) { return e == Edge::Top ? c.top < w.top : e == Edge::Bottom ? c.bottom > w.bottom : e == Edge::Left ? c.left < w.left : c.right > w.right; }   // out of its own window, on the bar's side
+static bool SticksOut(HWND h, const RECT& w, Edge e) { RECT c; return Content(h, &c) && SticksOut(c, w, e); }
+// The maximized window in front (what's behind it isn't seen and can wait). fits: its content is in the space beside the pinned bar. moving: it isn't where
+// it belongs yet, or never will be: one run as administrator may not be moved.
+static HWND FrontMax(const Area& a, bool* fits, bool* moving) {
+    struct Q { const Area* a; HWND h; bool *fits, *moving; } q = {&a, nullptr, fits, moving};
+    EnumWindows([](HWND h, LPARAM l) -> BOOL {   // front to back
+        Q& q = *(Q*)l; if (!IsZoomed(h) || !IsWindowVisible(h) || IsHungAppWindow(h)) return TRUE;
+        DWORD cloaked = 0; DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked); if (cloaked) return TRUE;
+        RECT wr{}, to, c; *q.moving = Target(h, *q.a, true, false, true, wr, to); if (!*q.moving && IsRectEmpty(&wr)) return TRUE;   // (empty: not one of ours to move)
+        *q.fits = !Content(h, &c) || Fits(c, q.a->normal); q.h = h; return FALSE;
+    }, (LPARAM)&q);
+    return q.h;
+}
+// One that's in its place already doesn't look at the new space by itself. Only those that need it: others (Steam, EA) lose their own place by it.
+static void LayOut(Edge e) { EnumWindows([](HWND h, LPARAM e) -> BOOL { RECT w; if (IsZoomed(h) && IsWindowVisible(h) && GetWindowRect(h, &w) && SticksOut(h, w, (Edge)e)) SetWindowPos(h, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_FRAMECHANGED); return TRUE; }, (LPARAM)e); }
 // The windows riding along with the taskbar's slide. One that reaches the far side of the screen is moved whole, at its larger
 // size, so its picture slides without being laid out again every frame; its size changes once, out of sight past that side.
 struct Glide { HWND h; RECT home, from, to, last; bool whole; RECT seen; };   // last: asked for; seen: where it was when that was asked
@@ -249,9 +273,10 @@ static BOOL CALLBACK AddGlide(HWND h, LPARAM l) {
 }
 static void StepGlide(double k, Edge e) {   // k: how far, 0..1
     for (auto& g : gGlide) {
-        RECT r = GlideAt(g, e, k), w; if (EqualRect(&r, &g.last) || IsIconic(g.h) || !GetWindowRect(g.h, &w)) continue;
+        RECT r = GlideAt(g, e, k), w; bool z = IsZoomed(g.h); if ((EqualRect(&r, &g.last) && !(z && k >= 1)) || IsIconic(g.h) || !GetWindowRect(g.h, &w)) continue;
+        if (z && k < 1 && SticksOut(g.h, w, e)) { g.from = r = g.to; g.whole = false; if (!EqualRect(&r, &g.last)) Move(g.h, r, true); g.last = r; continue; }   // its content doesn't come along: there at once
         if (k < 1 && EqualRect(&w, &g.seen)) continue;   // hasn't got to the last step yet: a slow app skips steps instead of falling behind
-        g.last = r; g.seen = w; Move(g.h, r);
+        g.last = r; g.seen = w; Move(g.h, r, z && SticksOut(g.h, w, e));
     }
     if (k >= 1) gGlide.clear();
 }
@@ -344,12 +369,17 @@ static DWORD IdleMs() { LASTINPUTINFO l{sizeof l}; return GetLastInputInfo(&l) ?
 
 static DWORD WINAPI Worker(LPVOID) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);   // (asleep nearly always; a slide mustn't stutter because the PC is busy)
-    std::vector<Bar> bars; ULONGLONG lastMaint = 0, lastArea = 0, lastChange = 0, setStart = 0; int sets = 0, wasNormal = -1; bool havePrimary = false; Area area{}; Cfg cfg = Get(); ULONGLONG lastCfg = 0;
+    std::vector<Bar> bars; ULONGLONG lastMaint = 0, lastArea = 0, lastChange = 0, setStart = 0; int sets = 0, wasNormal = -1, looks = 0; HWND needs = nullptr; ULONGLONG lastFront = 0; bool havePrimary = false, truth = false; Area area{}; Cfg cfg = Get(); ULONGLONG lastCfg = 0;
     while (!gStop) {
         const double frame = NowF(); ULONGLONG now = (ULONGLONG)frame;   // one time for the bar and the windows: they move as one
         if (now - lastCfg >= 1000) { LoadCfg(); lastCfg = now; cfg = Get(); } else cfg = Get();
         if (bars.empty() || now - lastMaint >= 1000) { SyncBars(bars); lastMaint = now; }
         if (bars.empty()) { Sleep(250); continue; }
+        if (truth && !cfg.pinned) {   // unpinned: maximized windows can't go up past the space Windows knows of, so that comes first
+            truth = false; if (cfg.reclaim) { RECT w = area.full; SystemParametersInfoW(SPI_SETWORKAREA, FALSE, &w, 0); }
+            for (auto& b : bars) if (b.sent) b.sent = NowF();
+            continue;
+        }
         POINT pt; GetCursorPos(&pt); bool lbutton = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0, keep = KeepOpen([&] { for (auto& b : bars) if (b.primary && !b.sent && PtInRect(&b.rect, pt)) return true; return false; }()), animating = false;
 
         for (auto& bar : bars) {
@@ -395,7 +425,7 @@ static DWORD WINAPI Worker(LPVOID) {
             RECT wa{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
             bool shown = false, leaving = false; for (auto& b : bars) if (b.primary) { shown = b.shown; leaving = shown && !b.wantSince; }   // leaving: nobody is at the bar, it hides in a moment
             bool normal = cfg.pinned || !cfg.reclaim || (wasNormal != 0 && shown);   // unpinned: windows stay until the bar goes, and go with it
-            area.full = WithEdge(wa, area.bar, area.mon, area.e, true); area.normal = WithEdge(wa, area.bar, area.mon, area.e, false); const RECT& space = normal ? area.normal : area.full; const RECT& want = cfg.reclaim ? area.full : area.normal;   // (Windows is told "all of it" even while pinned: otherwise it won't let maximized windows be moved, and each change is a stall)
+            area.full = WithEdge(wa, area.bar, area.mon, area.e, true); area.normal = WithEdge(wa, area.bar, area.mon, area.e, false); const RECT& space = normal ? area.normal : area.full; const RECT& want = cfg.reclaim && !truth ? area.full : area.normal;   // (Windows is told "all of it" even while pinned, as long as moving the windows does: see the top of this file)
             static RECT told{}; if (!EqualRect(&told, &space)) { told = space; Publish(space); }
             if (wasNormal != (int)normal) { wasNormal = normal; lastChange = now; StartGlide(frame, area, normal, cfg.fixSnap); }
             else if (gReady && cfg.pinned) StartGlide(frame, area, true, cfg.fixSnap);   // pinned again before it went
@@ -403,16 +433,27 @@ static DWORD WINAPI Worker(LPVOID) {
             if (gReady) {}   // set, waiting for the bar
             else if (!gGlide.empty()) { animating = true; double t = (frame - gGlideStart + (normal ? 0 : 8)) / cfg.slideMs;   // (going up they lead by a frame, hidden behind the bar: no gap ever opens)
                 StepGlide(t >= 1 ? 1 : Ease(t), area.e); }
-            else SettleMoved(now, area, normal, cfg.fixSnap);
+            else {
+                SettleMoved(now, area, normal, cfg.fixSnap);
+                if (cfg.pinned && !lbutton && now - lastFront >= 100 && (!truth || IdleMs() >= 3000)) {
+                    lastFront = now; bool fits = true, moving = false; HWND h = FrontMax(area, &fits, &moving);
+                    if (truth) truth = h == needs;   // it's no longer the one in front: back, now that nobody notices the pause, and the next unpinning has none
+                    else if (EqualRect(&wa, &area.normal) || !h || fits) looks = 0;
+                    else if (!moving || (looks = h == needs ? looks + 1 : 0) >= 3) {   // (a few looks: a window needs a moment to move)
+                        truth = true; looks = 0; RECT w = area.normal; SystemParametersInfoW(SPI_SETWORKAREA, TRUE, &w, 0); LayOut(area.e); lastArea = NowMs();
+                    }
+                    needs = h;
+                }
+            }
             if (!EqualRect(&wa, &want) && now - lastArea >= 1000 && now - lastChange >= 3000 && IdleMs() >= 3000) {
                 lastArea = now; if (now - setStart > 60000) { setStart = now; sets = 0; }
-                if (++sets <= 3) { RECT w = want; SystemParametersInfoW(SPI_SETWORKAREA, 0, &w, 0); SettleAll(area, normal, cfg.fixSnap); }   // (something else may keep changing it: not forever)
+                if (++sets <= 3) { RECT w = want; SystemParametersInfoW(SPI_SETWORKAREA, truth, &w, 0); SettleAll(area, normal, cfg.fixSnap); }   // (something else may keep changing it: not forever)
             }
         }
         NextFrame(animating);
     }
     for (auto& b : bars) RestoreBar(b);   // leaving: put everything back
-    if (havePrimary) { RECT wa{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0); SettleAll(area, true, cfg.fixSnap); if (!EqualRect(&wa, &area.normal)) { RECT w = area.normal; SystemParametersInfoW(SPI_SETWORKAREA, 0, &w, 0); } }
+    if (havePrimary) { RECT wa{}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0); if (!EqualRect(&wa, &area.normal)) { RECT w = area.normal; SystemParametersInfoW(SPI_SETWORKAREA, TRUE, &w, 0); } SettleAll(area, true, cfg.fixSnap); LayOut(area.e); }
     if (gUia) gUia->Release();
     CoUninitialize(); return 0;
 }
@@ -446,6 +487,9 @@ static int SelfTest() {
     RECT dock = {0, 40, 1920, 1000}, d2 = WithEdge(dock, bar, mon, Edge::Top, true); ok("a dock's own space at the bottom is kept", d2.top == 0 && d2.bottom == 1000);
     RECT mx = MaxRect(RECT{-8, -8, 1928, 1088}, stale, mon, Edge::Top); ok("a maximized window fits under the pinned bar", mx.top == 32 && mx.left == -8 && mx.bottom == 1088);
     mx = MaxRect(mx, full, mon, Edge::Top); ok("and gets the full height back", mx.top == -8 && mx.bottom == 1088);
+    mx = MaxRect(RECT{-8, 32, 1928, 1128}, stale, mon, Edge::Top); ok("one restored from minimized doesn't hang off the bottom of the screen", mx.top == 32 && mx.bottom == 1088);
+    ok("content above its own window is noticed (Epic)", SticksOut(RECT{0, 0, 1920, 1080}, RECT{-8, 32, 1928, 1088}, Edge::Top) && !SticksOut(RECT{0, 40, 1920, 1080}, RECT{-8, 32, 1928, 1088}, Edge::Top) && SticksOut(RECT{0, 0, 1920, 1080}, RECT{-8, -8, 1928, 1048}, Edge::Bottom));
+    ok("content beside the bar fits, content reaching under it or off the screen doesn't (Epic, EA, Steam)", Fits(RECT{0, 40, 1920, 1080}, stale) && Fits(RECT{0, 70, 1920, 1080}, stale) && !Fits(RECT{0, 0, 1920, 1080}, stale) && !Fits(RECT{0, 32, 1920, 1080}, stale) && !Fits(RECT{-8, 32, 1928, 1088}, stale));
     ok("a pinned bar turns a full-height half into one under the bar", MapSnapCell(full, stale, RECT{0, 0, 960, 1080}, &o) && o.top == 40 && o.bottom == 1080);
     ok("a Terminal half that misses the middle by 6 px grows too", !MapSnapCell(stale, full, RECT{0, 40, 966, 1080}, &o) && Stretch(stale, full, Edge::Top, RECT{0, 40, 966, 1080}, true, &o) && o.top == 0 && o.right == 966 && o.bottom == 1080);
     ok("any window under the bar grows when it is unpinned", Stretch(stale, full, Edge::Top, RECT{300, 40, 1000, 500}, false, &o) && o.top == 0 && o.bottom == 500);
