@@ -28,7 +28,7 @@ public partial class MainWindow : Window
     static readonly Dictionary<string, (string What, string Note)> About = new()
     {
         ["dockit"] = ("A dock for your apps on every screen. Drop an app on it to pin it.", ""),
-        ["picker"] = ("Press Win+Shift+C and click any pixel to copy its colour.", ""),
+        ["picker"] = ("Press Ctrl+Alt+C and click any pixel to copy its colour.", ""),
         ["taskbar"] = ("Slides the taskbar out of view, at any edge, and gives its space to your windows.", "Double-click empty taskbar space to pin it, again to unpin."),
         ["zones"] = ("Your own snap layouts: Ctrl+Alt+1..9 or Win+arrows puts the window into a zone.", "While on, Win+arrows use your zones instead of Windows' snapping."),
         ["livewall"] = ("Live wallpaper for the desktop and the lock screen.", "Off gives Windows' own wallpaper and lock screen back."),
@@ -272,7 +272,7 @@ public partial class MainWindow : Window
 
     void PickPage()
     {
-        Title("Colour picker", "Press Win+Shift+C, point, click. The wheel zooms, arrow keys move one pixel, Esc cancels. If another app uses that shortcut, it's Ctrl+Alt+C.");
+        Title("Colour picker", "Press Ctrl+Alt+C, point, click. The wheel zooms, arrow keys move one pixel, Esc cancels.");
         var exe = utils.FirstOrDefault(u => u.Id == "picker")?.Path ?? "";
         Row("Pick a colour now", "", Btn("Pick", () => { if (exe != "") Run(exe, "--pick"); }, true));
         Choose(PickKey, "Format", 0, "Copy as", "", "HEX   #0A84FF", "RGB   rgb(10, 132, 255)", "HSL   hsl(210, 100%, 52%)");

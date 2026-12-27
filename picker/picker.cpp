@@ -1,4 +1,4 @@
-// ColourPicker: press Win+Shift+C, point at any pixel on any screen, click. Its colour code is on the clipboard.
+// ColourPicker: press Ctrl+Alt+C, point at any pixel on any screen, click. Its colour code is on the clipboard.
 // One exe, no runtime needed. Works on its own; UtilMax only starts and stops it.
 //
 //   ColourPicker.exe            wait for the hotkey (about nothing used while waiting)
@@ -140,7 +140,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     gLoupe = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, L"ColourPickerSheet", L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, hi, nullptr);
     for (HWND h : {gNet, gLoupe}) SetWindowDisplayAffinity(h, 0x11);   // WDA_EXCLUDEFROMCAPTURE: so we read what's under them
     if (gOnce) Start();
-    else if (!RegisterHotKey(gCtl, 1, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'C')) RegisterHotKey(gCtl, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'C');   // taken (by PowerToys, say): Ctrl+Alt+C
+    else { RegisterHotKey(gCtl, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'C'); RegisterHotKey(gCtl, 2, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'C'); }   // the second only where Windows doesn't keep it for itself. No keyboard hook to get it anyway: with one, Kaspersky takes this for a trojan
     if (!gOnce) SetProcessWorkingSetSize(GetCurrentProcess(), SIZE_T(-1), SIZE_T(-1));
     MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
     return 0;

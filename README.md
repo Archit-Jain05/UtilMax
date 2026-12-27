@@ -5,7 +5,7 @@ Small Windows utilities behind one switch each. UtilMax sits in the tray and sta
 | Utility | What it does | Where it lives |
 |---|---|---|
 | **DockIt** | A dock for your apps on every screen. Drop an app on it to pin it. | here, `dockit/` |
-| **Colour picker** | Win+Shift+C, click any pixel, its colour code is copied. | here, `picker/` |
+| **Colour picker** | Ctrl+Alt+C, click any pixel, its colour code is copied. | here, `picker/` |
 | **Taskbar auto-hide** | Slides the taskbar out of view at any screen edge and gives its space to your windows. | here, `taskbar/` |
 | **Zones** | Your own snap layouts on Win+arrows, with windows grouped by themselves. | here, `zones/` |
 | **LiveWall** | Live wallpaper for the desktop and the lock screen. | its own project |
@@ -24,7 +24,7 @@ Both install for your account only, without administrator rights, into `%LOCALAP
 
 ## Use it
 
-Run `UtilMax.exe`. Click the tray icon for the window, right-click it for quick switches. The first run changes nothing: it only notes what is already running.
+Run `UtilMax.exe`. Double-click the tray icon for the window, right-click it for quick switches. The first run changes nothing: it only notes what is already running.
 
 **DockIt**: drag apps, shortcuts, files, folders or links onto the dock to pin them, along it to reorder, off it to unpin (Undo shows for a few seconds). Dropping a document on an app's icon opens it with that app; with Alt, a picture becomes the icon. Click an open app to bring it forward, click again to put it away; Shift-click or middle-click opens another window. While an app fills the screen, the dock hides; to bring it back, push the mouse against the screen edge or press Ctrl+Alt+Space. Click its tray icon for the settings window (right-click for a quick menu): your dock, drawn live across the top, and tabs for layout, look, motion, pins, workflows and general settings. Every change shows on the dock at once; there is no Save.
 
@@ -32,7 +32,7 @@ Run `UtilMax.exe`. Click the tray icon for the window, right-click it for quick 
 
 **Workflow pins**: a pin with your own name and icon that runs steps when clicked: open apps, files, folders or links, run commands (in a hidden command prompt, one after another), wait. Make them on the Workflows tab; they're kept in `%APPDATA%\DockIt\workflows`. The first run takes over the pins of a Nexus dock if there is one, otherwise the taskbar's.
 
-**Colour picker**: the wheel zooms, arrow keys move one pixel, Esc cancels. If Win+Shift+C is taken, it is Ctrl+Alt+C.
+**Colour picker**: the wheel zooms, arrow keys move one pixel, Esc cancels. Win+Shift+C works too on PCs where Windows leaves it free.
 
 **Taskbar auto-hide**: Windows only hides a taskbar at the bottom; this one works at the top and the sides too. Touch the screen edge to bring the bar back. Double-click empty taskbar space to pin it (it stays, and windows behind it are resized to sit beside it), again to unpin: it goes at once, wherever the mouse is. Your windows slide along with it. While it hides by itself it gets a black tint (40%, to look like a dark glass Start menu; 0 to 100% in the settings), and on the empty desktop it stays out unless you switch that off. Windows stops every program for about half a second when it is told about the freed space, so that happens once, when the mouse and keyboard have been still for three seconds.
 
