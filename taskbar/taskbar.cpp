@@ -41,7 +41,7 @@
 #include <vector>
 
 static const wchar_t* kKey = L"Software\\TaskbarAutohide";
-enum { WM_APP_TOGGLE = WM_APP + 1 };
+enum { WM_APP_TOGGLE = WM_APP + 1, WM_APP_SNAPPING };   // snapping: from Zones, Windows is about to snap window w
 enum class Edge { Top, Bottom, Left, Right };
 
 static double NowF() { static LARGE_INTEGER f = [] { LARGE_INTEGER q; QueryPerformanceFrequency(&q); return q; }(); LARGE_INTEGER c; QueryPerformanceCounter(&c); return c.QuadPart * 1000.0 / f.QuadPart; }   // ms
@@ -157,7 +157,7 @@ static bool OnDesktop(HMONITOR m) {
 
 // ---------------------------------------------------------------- snapped windows
 static CRITICAL_SECTION gPendCs; static std::vector<std::pair<HWND, ULONGLONG>> gPending;   // window, when it last moved
-static HWND volatile gDrag = nullptr;   // the window being dragged
+static HWND volatile gDrag = nullptr, gSnapping = nullptr;   // the window being dragged, the one Zones has Windows snap
 static DWORD gHookThread = 0; static volatile LONG gDblX = -1, gDblY = -1; static volatile LONG gDblAt = 0;
 
 static void CALLBACK WinEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG idObject, LONG idChild, DWORD, DWORD) {
@@ -314,6 +314,8 @@ static std::vector<bool> Due(ULONGLONG now, ULONGLONG busy, bool pinned, const s
 }
 static void SettleMoved(const Area& a, bool pinned, bool fixSnap) {
     static ULONGLONG busy = 0; ULONGLONG now = NowMs();
+    if (gSnapping && !pinned && fixSnap) { ToCells(a, gSnapping); busy = now; }
+    gSnapping = nullptr;
     if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) { busy = now; return; }   // a drag is still going on
     std::vector<HWND> ready; std::vector<Moved> m; EnterCriticalSection(&gPendCs);
     if (!gPending.empty()) {
@@ -495,6 +497,7 @@ static DWORD WINAPI Worker(LPVOID) {
 static HANDLE gWork;
 static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_APP_TOGGLE) { SetPinned(!Get().pinned); return 0; }
+    if (m == WM_APP_SNAPPING) { gSnapping = (HWND)w; return 0; }
     if (m == WM_CLOSE) { InterlockedExchange(&gStop, 1); WaitForSingleObject(gWork, 5000); DestroyWindow(h); return 0; }   // the worker puts the taskbar back; only then is this "not running"
     if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
     return DefWindowProcW(h, m, w, l);

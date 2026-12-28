@@ -1,11 +1,12 @@
 // Zones: your own snap layouts, in place of Windows' snapping.
 //   Ctrl+Alt+1..9      put the window you're in into zone 1..9 of the chosen layout, on the screen it is on
-//   Win+Arrows         move the window between your zones (Windows' own Win+Arrow snapping is switched off while this runs):
+//   Win+Arrows         move the window between your zones (Windows' own Win+Arrow snapping is switched off while this runs; with halves
+//                      it is asked to do the left and right one, as only windows it snapped itself get into its snap groups):
 //                      Left/Right/Up/Down go to the next zone that way; with none there, Up maximizes and Down minimizes (or restores a maximized window)
 // Windows that touch are a group, however they got there: point at the border between two and a bar to drag both by appears, stay on its grip for a second and it is a button that swaps them; clicking one brings
 // the rest up behind it. While a border is dragged the windows are covered by plain panels with their icons, and take their new size once, at the
 // end: many apps (Settings, Explorer, Terminal) tear or jitter when they are resized at every step. Moving one away takes it out. A window put next to one that was resized fills the space that is left.
-// (Windows' own snap groups are another thing: it only links windows it snapped itself, by dragging or in Snap Assist. TaskbarAutohide keeps those together.)
+// (Windows' own snap groups are another thing: it only links windows it snapped itself, by dragging, in Snap Assist or with Win+Left and Win+Right. TaskbarAutohide keeps those together.)
 // One exe, nothing else needed. Works on its own; UtilMax only starts and stops it.
 //
 //   Zones.exe            wait for the keys
@@ -410,22 +411,48 @@ static std::vector<RECT> ZoneRects(HWND h) {   // on the window's screen
 static int ZoneAt(const std::vector<RECT>& z, const RECT& v) { for (int i = 0; i < (int)z.size(); i++) if (Near(v.left, z[i].left) && Near(v.top, z[i].top) && Near(v.right, z[i].right) && Near(v.bottom, z[i].bottom)) return i; return -1; }
 static HWND Target() {
     HWND h = GetForegroundWindow(); if (!h) return nullptr; h = GetAncestor(h, GA_ROOT);
-    wchar_t cls[64] = L""; GetClassNameW(h, cls, 64); if (!wcsncmp(cls, L"Shell_", 6) || !wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW")) return nullptr;
+    wchar_t cls[64] = L""; GetClassNameW(h, cls, 64); if (!wcsncmp(cls, L"Shell_", 6) || !wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW") || !wcscmp(cls, L"XamlExplorerHostIslandWindow")) return nullptr;   // (the last: Snap Assist, which knows the arrows itself)
     return h;
 }
-static void Snap(int idx);
+static void Snap(int idx, HWND h = nullptr);
+// Halves are what Windows' own Win+Left and Win+Right do. So the key goes to Windows, once TaskbarAutohide has put the windows snapped before
+// where Windows can group them with this one. If the window doesn't go there (snapping switched off, a stubborn app), it is placed like in any other zone.
+static const ULONG_PTR kMine = 0x5A4F4E45;   // marks the keys sent here
+static struct { HWND h; int zone, dir; bool again; } gAsk;
+static bool Arranged(HWND h) { typedef BOOL(WINAPI * F)(HWND); static F f = (F)(void*)GetProcAddress(GetModuleHandleW(L"user32.dll"), "IsWindowArranged"); return f && f(h); }
+static bool AskWindows(HWND h, int zone, int dir, const RECT& at) {
+    if (Dw(L"Layout", 0) || Gap() || !(GetWindowLongPtrW(h, GWL_STYLE) & WS_THICKFRAME)) return false;
+    bool others = false; for (auto& o : Windows(h)) others |= o.h != h && Arranged(o.h);
+    HWND t = others ? FindWindowW(L"TaskbarAutohideCtl", nullptr) : nullptr; if (t) PostMessageW(t, WM_APP + 2, (WPARAM)h, 0);
+    if (Arranged(h)) ShowWindow(h, SW_RESTORE);   // from the other half: Windows would only let it go
+    KillTimer(gCtl, 7); gAsk = {h, zone, dir, false}; SetZone(h, zone, at); SetTimer(gCtl, 6, t ? 80 : 10, nullptr); return true;
+}
+static void AskNow() {
+    KillTimer(gCtl, 6); if (Target() != gAsk.h) { if (IsWindow(gAsk.h)) Snap(gAsk.zone, gAsk.h); return; }   // (somewhere else already)
+    bool held = (GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000; INPUT in[4] = {}; int n = 0;
+    auto key = [&](WORD vk, bool up) { in[n].type = INPUT_KEYBOARD; in[n].ki.wVk = vk; in[n].ki.dwFlags = KEYEVENTF_EXTENDEDKEY | (up ? KEYEVENTF_KEYUP : 0); in[n++].ki.dwExtraInfo = kMine; }; WORD arrow = gAsk.dir ? VK_RIGHT : VK_LEFT;
+    if (!held) key(VK_LWIN, false);
+    key(arrow, false); key(arrow, true);
+    if (!held) key(VK_LWIN, true);
+    SendInput(n, in, sizeof(INPUT)); SetTimer(gCtl, 7, 200, nullptr);
+}
+static void AskDone() {   // when Win is let go just as the arrow is sent, Windows sees an arrow alone: once more, then
+    KillTimer(gCtl, 7); if (!IsWindow(gAsk.h) || Arranged(gAsk.h) || IsIconic(gAsk.h) || IsZoomed(gAsk.h)) { SetTimer(gCtl, (UINT_PTR)gAsk.h, 300, nullptr); return; }
+    if (gAsk.again) Snap(gAsk.zone, gAsk.h); else { gAsk.again = true; AskNow(); }
+}
 static void Arrow(int dir) {
     HWND h = Target(); if (!h) return; auto zr = ZoneRects(h); RECT vb; int cur = -1;
     if (!IsZoomed(h) && !IsIconic(h) && Vis(h, &vb)) { cur = ZoneAt(zr, vb); if (cur < 0) for (auto& q : gIn) if (q.h == h && q.zone < (int)zr.size()) cur = q.zone; }
-    if (IsZoomed(h)) { if (dir == 3) ShowWindow(h, SW_RESTORE); else if (dir < 2) { int n = Step(zr, -1, dir); if (n >= 0) Snap(n); } return; }
+    if (IsZoomed(h)) { if (dir == 3) ShowWindow(h, SW_RESTORE); else if (dir < 2) { int n = Step(zr, -1, dir); if (n >= 0 && !AskWindows(h, n, dir, zr[n])) Snap(n); } return; }
     int n = Step(zr, cur, dir);
-    if (n >= 0) { Snap(n); return; }
+    if (n >= 0) { if (dir > 1 || !AskWindows(h, n, dir, zr[n])) Snap(n); return; }
     if (dir == 2 && (GetWindowLongPtrW(h, GWL_STYLE) & WS_MAXIMIZEBOX)) { SetZone(h, -1, {}); ShowWindow(h, SW_MAXIMIZE); }
     else if (dir == 3) { SetZone(h, -1, {}); ShowWindow(h, SW_MINIMIZE); }
 }
 
-static void Snap(int idx) {
-    HWND h = Target(); if (!h || !(GetWindowLongPtrW(h, GWL_STYLE) & WS_THICKFRAME)) return;   // can't be resized
+static void Snap(int idx, HWND h) {
+    if (!h) h = Target();
+    if (!h || !(GetWindowLongPtrW(h, GWL_STYLE) & WS_THICKFRAME)) return;   // can't be resized
     auto z = ZoneRects(h); if (idx < 0 || idx >= (int)z.size()) return;
     if (IsZoomed(h) || IsIconic(h)) ShowWindow(h, SW_RESTORE);
     RECT wa, t = z[idx]; if (WorkOf(h, &wa) && Dw(L"Fill", 1)) {
@@ -451,7 +478,7 @@ static void CALLBACK WinEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG idObject, LO
 // is slipped in to say "Win was used for something".
 static LRESULT CALLBACK KeyLL(int code, WPARAM w, LPARAM l) {
     const KBDLLHOOKSTRUCT* k = (const KBDLLHOOKSTRUCT*)l; static bool eaten[4];
-    if (code == HC_ACTION && k->vkCode >= VK_LEFT && k->vkCode <= VK_DOWN) {
+    if (code == HC_ACTION && k->dwExtraInfo != kMine && k->vkCode >= VK_LEFT && k->vkCode <= VK_DOWN) {
         int d = k->vkCode == VK_LEFT ? 0 : k->vkCode == VK_RIGHT ? 1 : k->vkCode == VK_UP ? 2 : 3; bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
         bool win = (GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000, other = (GetAsyncKeyState(VK_SHIFT) | GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_MENU)) & 0x8000;
         if (down && win && !other && Target()) {
@@ -471,6 +498,8 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_TIMER && w == 3) { CoverTick(); return 0; }
     if (m == WM_TIMER && w == 4) { SwapFade(); return 0; }
     if (m == WM_TIMER && w == 5) { SwapOut(); return 0; }
+    if (m == WM_TIMER && w == 6) { AskNow(); return 0; }
+    if (m == WM_TIMER && w == 7) { AskDone(); return 0; }
     if (m == WM_TIMER) { KillTimer(h, w); if (IsWindow((HWND)w)) Learn((HWND)w); return 0; }
     if (m == WM_HOTKEY) { Snap((int)w - 1); return 0; }
     if (m == WM_CLOSE) { DestroyWindow(h); return 0; }
