@@ -30,7 +30,7 @@ public partial class MainWindow : Window
         ["dockit"] = ("A dock for your apps on every screen. Drop an app on it to pin it.", ""),
         ["picker"] = ("Press Ctrl+Alt+C and click any pixel to copy its colour.", ""),
         ["taskbar"] = ("Slides the taskbar out of view, at any edge, and gives its space to your windows.", "Double-click empty taskbar space to pin it, again to unpin."),
-        ["zones"] = ("Your own snap layouts: Ctrl+Alt+1..9 or Win+arrows puts the window into a zone.", "While on, Win+arrows use your zones instead of Windows' snapping."),
+        ["zones"] = ("Your own snap layouts: Ctrl+Alt+1..9 or Win+arrows puts the window into a zone.", "While on, Win+arrows use your zones. With halves and no gap, Win+Left and Win+Right are still Windows' own, so its snap groups work."),
         ["livewall"] = ("Live wallpaper for the desktop and the lock screen.", "Off gives Windows' own wallpaper and lock screen back."),
         ["audiosplit"] = ("Plays sound on more than one pair of earphones at once.", "On opens its window; it doesn't start with Windows."),
         ["pocketdesk"] = ("The server your phone's deck connects to.", "Windows asks for permission when you switch it off or back on."),
