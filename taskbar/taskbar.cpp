@@ -11,7 +11,7 @@
 // bar away (Explorer itself ignores a move of the taskbar window, but not of this child). Once hidden, the taskbar
 // window is clipped to a thin strip so clicks reach the windows below, and the screen space the taskbar reserved is
 // given to windows. Windows' snapping still lays windows out in the old area, so a window that lands on a cell of it is
-// moved to the same cell of the full area. Touch the screen edge to bring the bar back.
+// moved to the same cell of the full area, once Windows has grouped it with the others. Touch the screen edge to bring the bar back.
 //
 // Changing the space windows get (SPI_SETWORKAREA) makes Windows stop every window for about half a second, whoever asks; announcing
 // it to all windows takes seconds more when one is slow to answer. So it is done once, unannounced, when nobody has touched the mouse or
@@ -157,10 +157,13 @@ static bool OnDesktop(HMONITOR m) {
 
 // ---------------------------------------------------------------- snapped windows
 static CRITICAL_SECTION gPendCs; static std::vector<std::pair<HWND, ULONGLONG>> gPending;   // window, when it last moved
+static HWND volatile gDrag = nullptr;   // the window being dragged
 static DWORD gHookThread = 0; static volatile LONG gDblX = -1, gDblY = -1; static volatile LONG gDblAt = 0;
 
-static void CALLBACK WinEvent(HWINEVENTHOOK, DWORD, HWND h, LONG idObject, LONG idChild, DWORD, DWORD) {
+static void CALLBACK WinEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG idObject, LONG idChild, DWORD, DWORD) {
     if (idObject != OBJID_WINDOW || idChild != 0 || !h) return;
+    if (ev == EVENT_SYSTEM_MOVESIZESTART) { gDrag = h; return; }
+    if (ev == EVENT_SYSTEM_MOVESIZEEND) gDrag = nullptr;
     ULONGLONG now = NowMs(); EnterCriticalSection(&gPendCs);
     bool found = false; for (auto& p : gPending) if (p.first == h) { p.second = now; found = true; break; }
     if (!found && gPending.size() < 64) gPending.emplace_back(h, now);
@@ -178,7 +181,7 @@ static LRESULT CALLBACK MouseLL(int code, WPARAM w, LPARAM l) {
 }
 static DWORD WINAPI HookThread(LPVOID) {
     gHookThread = GetCurrentThreadId();
-    HWINEVENTHOOK a = SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, nullptr, WinEvent, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    HWINEVENTHOOK a = SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, nullptr, WinEvent, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     HWINEVENTHOOK b = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, WinEvent, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     HHOOK m = SetWindowsHookExW(WH_MOUSE_LL, MouseLL, GetModuleHandleW(nullptr), 0);
     MSG msg; while (GetMessageW(&msg, nullptr, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
@@ -256,7 +259,7 @@ static void LayOut(Edge e) { EnumWindows([](HWND h, LPARAM e) -> BOOL { RECT w; 
 // The windows riding along with the taskbar's slide. One that reaches the far side of the screen is moved whole, at its larger
 // size, so its picture slides without being laid out again every frame; its size changes once, out of sight past that side.
 struct Glide { HWND h; RECT home, from, to, last; bool whole; RECT seen; };   // last: asked for; seen: where it was when that was asked
-static std::vector<Glide> gGlide; static double gGlideStart = 0;
+static std::vector<Glide> gGlide; static double gGlideStart = 0; static bool gSettling = false;   // settling: only windows that were just snapped, not all of them with the bar
 static RECT GlideAt(const Glide& g, Edge e, double k) {
     auto mix = [k](LONG a, LONG b) { return (LONG)std::lround(a + (b - a) * k); }; if (k >= 1) return g.to;
     RECT r = {mix(g.from.left, g.to.left), mix(g.from.top, g.to.top), mix(g.from.right, g.to.right), mix(g.from.bottom, g.to.bottom)};
@@ -265,12 +268,12 @@ static RECT GlideAt(const Glide& g, Edge e, double k) {
     return r;
 }
 struct All { const Area* a; bool pinned, fixSnap; };
-static BOOL CALLBACK AddGlide(HWND h, LPARAM l) {
-    const All& q = *(const All*)l; const Area& a = *q.a; RECT wr, to; if (!Target(h, a, q.pinned, q.fixSnap, true, wr, to)) return TRUE;
+static void AddGlide(HWND h, const Area& a, const RECT& wr, const RECT& to) {
     bool whole = a.e == Edge::Top ? wr.bottom == to.bottom && wr.bottom >= a.normal.bottom - 24 : a.e == Edge::Left && wr.right == to.right && wr.right >= a.normal.right - 24;   // (at the bottom or on the right it would hide the title bar)
-    for (auto& g : gGlide) if (g.h == h) return TRUE;
-    gGlide.push_back({h, wr, wr, to, wr, whole, {}}); return TRUE;
+    for (auto& g : gGlide) if (g.h == h) return;
+    gGlide.push_back({h, wr, wr, to, wr, whole, {}});
 }
+static BOOL CALLBACK AddGlide(HWND h, LPARAM l) { const All& q = *(const All*)l; RECT wr, to; if (Target(h, *q.a, q.pinned, q.fixSnap, true, wr, to)) AddGlide(h, *q.a, wr, to); return TRUE; }
 static void StepGlide(double k, Edge e) {   // k: how far, 0..1
     for (auto& g : gGlide) {
         RECT r = GlideAt(g, e, k), w; bool z = IsZoomed(g.h); if ((EqualRect(&r, &g.last) && !(z && k >= 1)) || IsIconic(g.h) || !GetWindowRect(g.h, &w)) continue;
@@ -278,25 +281,52 @@ static void StepGlide(double k, Edge e) {   // k: how far, 0..1
         if (k < 1 && EqualRect(&w, &g.seen)) continue;   // hasn't got to the last step yet: a slow app skips steps instead of falling behind
         g.last = r; g.seen = w; Move(g.h, r, z && SticksOut(g.h, w, e));
     }
-    if (k >= 1) gGlide.clear();
+    if (k >= 1) { gGlide.clear(); gSettling = false; }
 }
 // ready: only get set. The windows that will slide whole take their larger size now, past the screen's far side, so that the slide is
 // nothing but moving. Called again when the slide starts.
 static bool gReady = false;
 static void StartGlide(double now, const Area& a, bool pinned, bool fixSnap, bool ready = false) {
+    if (gSettling) StepGlide(1, a.e);
     gGlideStart = now;
     if (gReady && !pinned) gGlide.erase(std::remove_if(gGlide.begin(), gGlide.end(), [](const Glide& g) { RECT w; return !GetWindowRect(g.h, &w) || std::abs((int)(w.left - g.last.left)) > 24 || std::abs((int)(w.top - g.last.top)) > 24; }), gGlide.end());   // moved by hand meanwhile
     else if (!gGlide.empty()) { for (auto& g : gGlide) { std::swap(g.home, g.to); g.from = g.last; } gReady = false; return; }   // changed again half way: back the way they came
     gReady = ready; All all = {&a, pinned, fixSnap}; EnumWindows(AddGlide, (LPARAM)&all);
     if (ready) StepGlide(0, a.e);
 }
-static void SettleAll(const Area& a, bool pinned, bool fixSnap) { gGlide.clear(); gReady = false; StartGlide(0, a, pinned, fixSnap); StepGlide(1, a.e); }   // at once
-static void SettleMoved(ULONGLONG now, const Area& a, bool pinned, bool fixSnap) {
-    if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) return;   // a drag is still going on
-    std::vector<HWND> ready; EnterCriticalSection(&gPendCs);
-    for (auto it = gPending.begin(); it != gPending.end();) { if (now - it->second >= (pinned && IsZoomed(it->first) ? 0 : 150)) { ready.push_back(it->first); it = gPending.erase(it); } else ++it; }
+static void SettleAll(const Area& a, bool pinned, bool fixSnap) { if (gSettling) StepGlide(1, a.e); gGlide.clear(); gReady = false; StartGlide(0, a, pinned, fixSnap); StepGlide(1, a.e); }   // at once
+// Windows' own snap groups: it links the windows it snapped if the others are on their cells of the old area when one lands, and all of them stay
+// there for a moment (80 ms was enough, 46 wasn't). Afterwards they can go up, the group stays. So once a dragged window gets to a place where it
+// would snap, the ones snapped before go back to their cells, and nobody goes up until kHold after the drop or after Snap Assist, where the next one is picked.
+static const int kHold = 300;   // ponytail: plenty here; more if a slower PC doesn't group them
+static bool AtSnapSpot(POINT p, const RECT& mon) { return PtInRect(&mon, p) && (p.x < mon.left + 24 || p.x >= mon.right - 24 || p.y < mon.top + 8); }
+static bool Arranged(HWND h) { typedef BOOL(WINAPI * F)(HWND); static F f = (F)(void*)GetProcAddress(GetModuleHandleW(L"user32.dll"), "IsWindowArranged"); return f && f(h); }
+static void ToCells(const Area& a, HWND dragged) {
+    struct Q { const Area* a; HWND dragged; } q = {&a, dragged};
+    EnumWindows([](HWND h, LPARAM l) -> BOOL { const Q& q = *(const Q*)l; RECT wr, to; if (h != q.dragged && !IsZoomed(h) && Arranged(h) && Target(h, *q.a, true, true, true, wr, to)) Move(h, to); return TRUE; }, (LPARAM)&q);
+}
+struct Moved { ULONGLONG at; bool zoomed; };
+// Which of the windows that moved may be put in their place now. busy: when something was last dragged, or picked in Snap Assist.
+static std::vector<bool> Due(ULONGLONG now, ULONGLONG busy, bool pinned, const std::vector<Moved>& m) {
+    std::vector<bool> due; bool go = false; for (auto& w : m) go |= !w.zoomed && now >= std::max(w.at, busy) + kHold;
+    for (auto& w : m) due.push_back(w.zoomed || pinned ? now >= w.at + (pinned && w.zoomed ? 0 : 150) : go && now >= w.at + 100);   // (snapped ones: all at once)
+    return due;
+}
+static void SettleMoved(const Area& a, bool pinned, bool fixSnap) {
+    static ULONGLONG busy = 0; ULONGLONG now = NowMs();
+    if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) { busy = now; return; }   // a drag is still going on
+    std::vector<HWND> ready; std::vector<Moved> m; EnterCriticalSection(&gPendCs);
+    if (!gPending.empty()) {
+        wchar_t c[40] = L""; GetClassNameW(GetForegroundWindow(), c, 40); if (!wcscmp(c, L"XamlExplorerHostIslandWindow")) busy = now;   // Snap Assist (and Alt+Tab and Task View)
+        for (auto& p : gPending) m.push_back({p.second, IsZoomed(p.first) != 0});
+        auto due = Due(now, busy, pinned, m); size_t k = 0; for (size_t i = 0; i < due.size(); i++) if (due[i]) ready.push_back(gPending[i].first); else gPending[k++] = gPending[i];
+        gPending.resize(k);
+    }
     LeaveCriticalSection(&gPendCs);
-    for (HWND h : ready) { RECT wr, to; if (IsWindow(h) && GetAncestor(h, GA_ROOT) == h && Target(h, a, pinned, fixSnap, false, wr, to)) Move(h, to); }
+    for (HWND h : ready) {
+        RECT wr, to; if (!IsWindow(h) || GetAncestor(h, GA_ROOT) != h || !Target(h, a, pinned, fixSnap, false, wr, to)) continue;
+        if (pinned || IsZoomed(h)) Move(h, to); else { AddGlide(h, a, wr, to); gSettling = true; gGlideStart = NowF(); }
+    }
 }
 
 // ---------------------------------------------------------------- double-click on empty taskbar space
@@ -430,11 +460,14 @@ static DWORD WINAPI Worker(LPVOID) {
             if (wasNormal != (int)normal) { wasNormal = normal; lastChange = now; StartGlide(frame, area, normal, cfg.fixSnap); }
             else if (gReady && cfg.pinned) StartGlide(frame, area, true, cfg.fixSnap);   // pinned again before it went
             else if (normal && !cfg.pinned && cfg.reclaim && leaving && !gReady && gGlide.empty()) StartGlide(frame, area, false, cfg.fixSnap, true);
+            static bool cells = false; HWND dragged = gDrag;
+            if (!dragged || !lbutton) cells = false;
+            else if (!cells && !normal && cfg.fixSnap && gGlide.empty() && AtSnapSpot(pt, area.mon)) { cells = true; ToCells(area, dragged); }
             if (gReady) {}   // set, waiting for the bar
             else if (!gGlide.empty()) { animating = true; double t = (frame - gGlideStart + (normal ? 0 : 8)) / cfg.slideMs;   // (going up they lead by a frame, hidden behind the bar: no gap ever opens)
                 StepGlide(t >= 1 ? 1 : Ease(t), area.e); }
             else {
-                SettleMoved(now, area, normal, cfg.fixSnap);
+                SettleMoved(area, normal, cfg.fixSnap); if (!gGlide.empty()) animating = true;
                 if (cfg.pinned && !lbutton && now - lastFront >= 100 && (!truth || IdleMs() >= 3000)) {
                     lastFront = now; bool fits = true, moving = false; HWND h = FrontMax(area, &fits, &moving);
                     if (truth) truth = h == needs;   // it's no longer the one in front: back, now that nobody notices the pause, and the next unpinning has none
@@ -490,6 +523,10 @@ static int SelfTest() {
     mx = MaxRect(RECT{-8, 32, 1928, 1128}, stale, mon, Edge::Top); ok("one restored from minimized doesn't hang off the bottom of the screen", mx.top == 32 && mx.bottom == 1088);
     ok("content above its own window is noticed (Epic)", SticksOut(RECT{0, 0, 1920, 1080}, RECT{-8, 32, 1928, 1088}, Edge::Top) && !SticksOut(RECT{0, 40, 1920, 1080}, RECT{-8, 32, 1928, 1088}, Edge::Top) && SticksOut(RECT{0, 0, 1920, 1080}, RECT{-8, -8, 1928, 1048}, Edge::Bottom));
     ok("content beside the bar fits, content reaching under it or off the screen doesn't (Epic, EA, Steam)", Fits(RECT{0, 40, 1920, 1080}, stale) && Fits(RECT{0, 70, 1920, 1080}, stale) && !Fits(RECT{0, 0, 1920, 1080}, stale) && !Fits(RECT{0, 32, 1920, 1080}, stale) && !Fits(RECT{-8, 32, 1928, 1088}, stale));
+    ok("dragged to a side or the top edge, a window would snap", AtSnapSpot({0, 560}, full) && AtSnapSpot({1919, 560}, full) && AtSnapSpot({900, 3}, full) && !AtSnapSpot({900, 20}, full) && !AtSnapSpot({-5, 560}, full));
+    { auto d = Due(1000, 650, false, {{600, false}, {695, false}}); ok("two snapped windows go up together, a while after the drop", d[0] && d[1]); d = Due(900, 650, false, {{600, false}, {665, false}}); ok("not sooner: Windows groups them first", !d[0] && !d[1]);
+      d = Due(1000, 990, false, {{100, false}, {800, true}}); ok("Snap Assist holds up the snapped ones, not a maximized one", !d[0] && d[1]); d = Due(1000, 990, true, {{840, false}, {1000, true}}); ok("a pinned bar doesn't wait for it", d[0] && d[1]);
+      d = Due(1000, 0, false, {{1005, false}, {1005, true}}); ok("one that moved just now isn't due", !d[0] && !d[1]); }
     ok("a pinned bar turns a full-height half into one under the bar", MapSnapCell(full, stale, RECT{0, 0, 960, 1080}, &o) && o.top == 40 && o.bottom == 1080);
     ok("a Terminal half that misses the middle by 6 px grows too", !MapSnapCell(stale, full, RECT{0, 40, 966, 1080}, &o) && Stretch(stale, full, Edge::Top, RECT{0, 40, 966, 1080}, true, &o) && o.top == 0 && o.right == 966 && o.bottom == 1080);
     ok("any window under the bar grows when it is unpinned", Stretch(stale, full, Edge::Top, RECT{300, 40, 1000, 500}, false, &o) && o.top == 0 && o.bottom == 500);
