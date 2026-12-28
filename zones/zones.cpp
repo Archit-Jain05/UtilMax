@@ -5,8 +5,7 @@
 // Windows that touch are a group, however they got there: point at the border between two and a bar to drag both by appears, stay on its grip for a second and it is a button that swaps them; clicking one brings
 // the rest up behind it. While a border is dragged the windows are covered by plain panels with their icons, and take their new size once, at the
 // end: many apps (Settings, Explorer, Terminal) tear or jitter when they are resized at every step. Moving one away takes it out. A window put next to one that was resized fills the space that is left.
-// (Windows' own snap groups can't be joined from outside: it only links windows it placed itself, and those always leave room for a
-// taskbar at the top, even one that is hidden.)
+// (Windows' own snap groups are another thing: it only links windows it snapped itself, by dragging or in Snap Assist. TaskbarAutohide keeps those together.)
 // One exe, nothing else needed. Works on its own; UtilMax only starts and stops it.
 //
 //   Zones.exe            wait for the keys

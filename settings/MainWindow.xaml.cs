@@ -256,7 +256,7 @@ public partial class MainWindow : Window
         Slide(TbKey, "PeekPx", 2, 1, 10, 1, " px", "Strip left at the edge", "Where you touch to bring it back");
         Section("Windows");
         Toggle(TbKey, "Reclaim", 1, "Windows use the space it leaves", "Maximized windows and snaps fill the screen while it is hidden");
-        Toggle(TbKey, "FixSnap", 1, "Fix snapped windows", "Windows snapped with Win+arrows or the edges are moved to fill the freed space. Moved windows may drop out of Windows' snap group.");
+        Toggle(TbKey, "FixSnap", 1, "Fix snapped windows", "Windows snapped at the screen's edges fill the freed space too, a moment after Windows has grouped them.");
     }
 
     void ZonesPage()
