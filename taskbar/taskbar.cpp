@@ -103,6 +103,8 @@ struct Bar {
 };
 static HWND Bridge(HWND tray) { return FindWindowExW(tray, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr); }
 
+// The bar comes out in front of windows that are always on top too. Not when Windows has taken it down itself: a full-screen app is in front.
+static void Front(HWND tray) { if (GetWindowLongPtrW(tray, GWL_EXSTYLE) & WS_EX_TOPMOST) SetWindowPos(tray, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS); }
 static void ApplyOffset(Bar& bar, Edge e, int hidden, bool fully, int peek) {
     if (HWND b = Bridge(bar.tray)) {
         int x = 0, y = 0;
@@ -432,6 +434,7 @@ static DWORD WINAPI Worker(LPVOID) {
             if (!shown && wants && now - bar.wantSince >= (ULONGLONG)(cfg.pinned ? 0 : cfg.revealDelay)) shown = true;
             if (shown && !wants && (bar.sent ? frame - bar.sent >= 60 : now - bar.lastWanted >= (ULONGLONG)cfg.hideDelay)) shown = false;   // (60 ms: the windows get ready to go with it)
             double target = shown ? 0.0 : 1.0;
+            if (shown && !bar.shown) Front(bar.tray);
             if (shown != bar.shown || target != bar.to) { bar.shown = shown; bar.from = bar.p; bar.to = target; bar.animStart = frame; }
             if (bar.p != bar.to) { animating = true; double t = (frame - bar.animStart) / cfg.slideMs; if (t > 1) t = 1; bar.p = bar.from + (bar.to - bar.from) * Ease(t); if (t >= 1) bar.p = bar.to; }
 
@@ -508,6 +511,9 @@ static int SelfTest() {
     WNDCLASSW wc{}; wc.lpszClassName = L"TaskbarAutohideStubborn"; wc.lpfnWndProc = [](HWND h, UINT m, WPARAM w, LPARAM l) -> LRESULT { if (m == WM_WINDOWPOSCHANGING) { ((WINDOWPOS*)l)->y = 0; return 0; } return DefWindowProcW(h, m, w, l); }; RegisterClassW(&wc);
     HWND st = CreateWindowExW(0, wc.lpszClassName, L"", WS_OVERLAPPEDWINDOW | WS_MAXIMIZE, 0, 0, 800, 600, nullptr, nullptr, nullptr, nullptr); RECT sr{}; Move(st, {0, 40, 800, 600}); GetWindowRect(st, &sr); ok("a maximized window that puts itself back (Chrome) is moved all the same", sr.top == 40); DestroyWindow(st);   // (never shown)
     { HWND w = (HWND)1; bool quick = true; for (int i = 0; i < 8; i++) quick = quick && Again(w, 10000 + i * 300); ok("maximized again and again: moved every time", quick); ok("one that puts itself back at once is let be after three goes", Again(w, 20000) && Again(w, 20020) && Again(w, 20040) && !Again(w, 20060)); }
+    { auto mk = [](DWORD ex) { return CreateWindowExW(ex, L"Static", L"", WS_POPUP, 0, 0, 9, 9, nullptr, nullptr, nullptr, nullptr); }; auto over = [](HWND a, HWND b) { for (HWND x = GetWindow(a, GW_HWNDNEXT); x; x = GetWindow(x, GW_HWNDNEXT)) if (x == b) return true; return false; };   // (never shown)
+      HWND t = mk(WS_EX_TOPMOST), w = mk(WS_EX_TOPMOST), low = mk(0); SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); bool was = over(w, t); Front(t); ok("the bar comes out in front of a window that is always on top", was && over(t, w));
+      Front(low); ok("a bar Windows put behind a full-screen app stays there", !(GetWindowLongPtrW(low, GWL_EXSTYLE) & WS_EX_TOPMOST) && over(w, low)); DestroyWindow(t); DestroyWindow(w); DestroyWindow(low); }
     ok("a top bar is found at the top", DetectEdge(bar, mon) == Edge::Top); ok("a bottom bar at the bottom", DetectEdge(RECT{0, 1040, 1920, 1080}, mon) == Edge::Bottom);
     ok("a bar on the left is found", DetectEdge(RECT{0, 0, 60, 1080}, mon) == Edge::Left);
     ok("the old work area starts under the bar", stale.top == 40 && stale.bottom == 1080);
